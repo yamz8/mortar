@@ -1,0 +1,201 @@
+#pragma once
+
+#include <QDate>
+#include <QHash>
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+
+// Money is kept in whole cents, so totals add up to the cent everywhere.
+using Cents = qint64;
+
+// One priced thing in the price book, costed per unit. Waste is a percent
+// added to the material quantity only: offcuts and breakage cost material,
+// not extra labor.
+struct PriceItem {
+    QString id;
+    // MasterFormat number, like "09 21 16"; its first two digits are the
+    // CSI division the cost falls under.
+    QString code;
+    QString description;
+    QString unit;
+    Cents material = 0;
+    Cents labor = 0;
+    Cents equipment = 0;
+    double waste = 0;
+
+    Cents unitCost() const { return material + labor + equipment; }
+    QString division() const;
+    QJsonObject toJson() const;
+    static PriceItem fromJson(const QJsonObject &object);
+    bool operator==(const PriceItem &other) const { return toJson() == other.toJson(); }
+};
+
+// So much of an item per unit of the assembly: 2.1 SF of drywall per LF of
+// partition, say.
+struct Component {
+    QString itemId;
+    double factor = 1;
+};
+
+// A reusable recipe of items, priced per one of its own unit, so a whole
+// wall type or footing is priced from one takeoff quantity.
+struct Assembly {
+    QString id;
+    QString code;
+    QString name;
+    QString unit;
+    QList<Component> components;
+
+    QJsonObject toJson() const;
+    static Assembly fromJson(const QJsonObject &object);
+};
+
+struct PriceBook {
+    QList<PriceItem> items;
+    QList<Assembly> assemblies;
+    // Takeoff item names (normalized) and the price entry they were last
+    // priced as, so the next takeoff with a "Drywall" item prices itself.
+    QHash<QString, QString> takeoffNames;
+
+    const PriceItem *item(const QString &id) const;
+    PriceItem *item(const QString &id);
+    const Assembly *assembly(const QString &id) const;
+    Assembly *assembly(const QString &id);
+    // By code, then by description, ignoring case.
+    const PriceItem *findItem(const QString &codeOrDescription) const;
+    // By name, then by code, ignoring case.
+    const Assembly *findAssembly(const QString &nameOrCode) const;
+    // A source is "item:<id>" or "assembly:<id>".
+    bool hasSource(const QString &source) const;
+    QString sourceName(const QString &source) const;
+    QString sourceUnit(const QString &source) const;
+    // The cost of one unit of an assembly, before waste.
+    Cents assemblyUnitCost(const Assembly &assembly) const;
+
+    QJsonObject toJson() const;
+    static PriceBook fromJson(const QJsonObject &object);
+};
+
+QString newId();
+QString takeoffKey(const QString &name);
+
+struct EstimateInfo {
+    QString name;
+    QString location;
+    QString client;
+    QString contractor;
+    QString estimator;
+    QDate bidDate;
+    QString currency = "$";
+    // Inclusions, exclusions, and terms, printed on the bid as written.
+    QString notes;
+};
+
+struct EstimateLine {
+    int id = 0;
+    QString description;
+    double quantity = 0;
+    QString unit;
+    // "item:<id>", "assembly:<id>", or empty while it is not priced.
+    QString source;
+    // A percent for every item on the line; below zero, each item's own.
+    double waste = -1;
+    // Lines from a takeoff are matched by description and unit when the
+    // takeoff is imported again.
+    bool fromTakeoff = false;
+};
+
+struct Estimate {
+    EstimateInfo info;
+    double overhead = 10;
+    double profit = 10;
+    // Whether the bid shows direct cost, overhead, and profit, or only the
+    // marked-up amount per division.
+    bool showMarkups = false;
+    QList<EstimateLine> lines;
+    // The price entries the lines use, as they were when they were priced,
+    // so an estimate keeps its prices when the price book changes later.
+    PriceBook prices;
+    int nextId = 1;
+    // The bid total when it was last exported, to tell whether the latest
+    // numbers have gone out.
+    Cents exportedTotal = -1;
+
+    EstimateLine *line(int id);
+    const EstimateLine *line(int id) const;
+    QJsonObject toJson() const;
+    static Estimate fromJson(const QJsonObject &object);
+};
+
+// Copies a price entry (and an assembly's items) into the estimate.
+void snapshotSource(Estimate &estimate, const PriceBook &book, const QString &source);
+// Every source the estimate uses whose copy differs from the price book.
+QStringList staleSources(const Estimate &estimate, const PriceBook &book);
+// Takes the price book's current prices for every source still in it, and
+// drops copies no line uses.
+void refreshPrices(Estimate &estimate, const PriceBook &book);
+// Drops the copies of price entries no line uses any more.
+void pruneUnusedPrices(Estimate &estimate);
+
+// Units compared loosely, as takeoffs and price books write them: ft and LF,
+// sq ft and SF, ea and each are the same.
+QString normalUnit(const QString &unit);
+bool unitsDiffer(const QString &a, const QString &b);
+
+struct CostParts {
+    Cents material = 0;
+    Cents labor = 0;
+    Cents equipment = 0;
+    // The material cost of waste, already in material.
+    Cents waste = 0;
+    Cents total() const { return material + labor + equipment; }
+    CostParts &operator+=(const CostParts &other);
+};
+
+struct LineCost {
+    int lineId = 0;
+    CostParts cost;
+    bool priced = false;
+    // The source's unit, when it isn't the unit the line was measured in.
+    QString unitMismatch;
+};
+
+struct DivisionCost {
+    QString division;
+    CostParts cost;
+};
+
+struct Costing {
+    QList<LineCost> lines;
+    QList<DivisionCost> divisions;
+    CostParts direct;
+    Cents overhead = 0;
+    Cents profit = 0;
+    Cents total = 0;
+    int unpriced = 0;
+};
+
+// Overhead is a percent of direct cost; profit a percent of direct cost and
+// overhead together.
+Costing costEstimate(const Estimate &estimate);
+
+struct SovLine {
+    QString code;
+    QString description;
+    Cents amount = 0;
+};
+
+// One line per CSI division, with overhead and profit spread over the
+// divisions by their share of direct cost, to the cent, so the schedule adds
+// up to the bid exactly.
+QList<SovLine> scheduleOfValues(const Costing &costing);
+// The schedule as the CSV Spire imports: Code, Description, Quantity, Unit,
+// Unit price, Amount, each division one lump sum.
+QString scheduleOfValuesCsv(const QList<SovLine> &lines);
+
+bool readJsonFile(const QString &path, QJsonObject *object, QString *error);
+// Writes beside the target and renames over it, so the file is whole or
+// unchanged.
+bool writeJsonFile(const QString &path, const QJsonObject &object, QString *error);
+bool writeTextFile(const QString &path, const QByteArray &contents, QString *error);

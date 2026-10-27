@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mortar
+Comment=Construction estimates and bids from Plumb takeoffs
+Comment[da]=Byggeoverslag og tilbud ud fra Plumb-mængdeopgørelser
+Exec=mortar open %f
+Icon=mortar
+Terminal=false
+Categories=Office;Finance;ProjectManagement;
+Keywords=estimate;estimating;bid;takeoff;price book;assembly;CSI;MasterFormat;schedule of values;construction;
+MimeType=application/x-mortar;
+StartupWMClass=mortar

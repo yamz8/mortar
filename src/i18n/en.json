@@ -1,0 +1,66 @@
+{
+  "%n lines are not priced. Select one and press P to price it from the price book.": {
+    "one": "%n line is not priced. Select it and press P to price it from the price book.",
+    "other": "%n lines are not priced. Select one and press P to price it from the price book."
+  },
+  "%n price entries changed in the price book since this estimate was priced.": {
+    "one": "%n price entry changed in the price book since this estimate was priced.",
+    "other": "%n price entries changed in the price book since this estimate was priced."
+  },
+  "%n lines are not priced and are not in the total.": {
+    "one": "%n line is not priced and is not in the total.",
+    "other": "%n lines are not priced and are not in the total."
+  },
+  "It is used in %n assemblies, which will no longer include it. Estimates keep the prices they were made with.": {
+    "one": "It is used in %n assembly, which will no longer include it. Estimates keep the prices they were made with.",
+    "other": "It is used in %n assemblies, which will no longer include it. Estimates keep the prices they were made with."
+  },
+  "%n new lines": {
+    "one": "%n new line",
+    "other": "%n new lines"
+  },
+  "%n quantities updated": {
+    "one": "%n quantity updated",
+    "other": "%n quantities updated"
+  },
+  "%n already up to date": {
+    "one": "%n already up to date",
+    "other": "%n already up to date"
+  },
+  "%n priced from the price book": {
+    "one": "%n priced from the price book",
+    "other": "%n priced from the price book"
+  },
+  "Import %n items": {
+    "one": "Import %n item",
+    "other": "Import %n items"
+  },
+  "%n price entries updated from the price book.": {
+    "one": "%n price entry updated from the price book.",
+    "other": "%n price entries updated from the price book."
+  },
+  "Imported %n takeoff items.": {
+    "one": "Imported %n takeoff item.",
+    "other": "Imported %n takeoff items."
+  },
+  "%n items added": {
+    "one": "%n item added",
+    "other": "%n items added"
+  },
+  "%n updated": {
+    "one": "%n updated",
+    "other": "%n updated"
+  },
+  "%n rows skipped": {
+    "one": "%n row skipped",
+    "other": "%n rows skipped"
+  },
+  "Saved %1. %n lines are not priced and are not in the bid.": {
+    "one": "Saved %1. %n line is not priced and is not in the bid.",
+    "other": "Saved %1. %n lines are not priced and are not in the bid."
+  },
+  "Saved %1 for Spire: %n divisions.": {
+    "one": "Saved %1 for Spire: %n division.",
+    "other": "Saved %1 for Spire: %n divisions."
+  }
+}

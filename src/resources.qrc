@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="DataTable.qml">DataTable.qml</file>
+        <file alias="TableCell.qml">TableCell.qml</file>
+        <file alias="EstimateView.qml">EstimateView.qml</file>
+        <file alias="SummaryPanel.qml">SummaryPanel.qml</file>
+        <file alias="ItemsView.qml">ItemsView.qml</file>
+        <file alias="AssembliesView.qml">AssembliesView.qml</file>
+        <file alias="SourcePopup.qml">SourcePopup.qml</file>
+        <file alias="ImportPopup.qml">ImportPopup.qml</file>
+        <file alias="DetailsPopup.qml">DetailsPopup.qml</file>
+        <file alias="ConfirmPopup.qml">ConfirmPopup.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="skill.md">skill.md</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>
