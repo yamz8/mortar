@@ -149,7 +149,7 @@ struct Command {
         return 0;
     }
     // A price entry named by an assembly's name or code, or an item's code
-    // or description.
+    // or description; failing that, by part of one, when only one has it.
     QString findSource(const QString &reference, bool itemsOnly = false) {
         const PriceBook &book = b().priceBook();
         if (!itemsOnly)
@@ -157,8 +157,29 @@ struct Command {
                 return "assembly:" + a->id;
         if (const PriceItem *i = book.findItem(reference))
             return "item:" + i->id;
-        fail(QString("There is no %1 %2 in the price book; mortar %3 lists them.")
-                 .arg(itemsOnly ? "item" : "assembly or item", reference, itemsOnly ? "items" : "items and mortar assemblies"));
+
+        const QString key = reference.simplified();
+        const auto has = [&](const QString &text) { return !key.isEmpty() && text.simplified().contains(key, Qt::CaseInsensitive); };
+        QStringList sources, names;
+        if (!itemsOnly)
+            for (const auto &a : book.assemblies)
+                if (has(a.name) || has(a.code)) {
+                    sources << "assembly:" + a.id;
+                    names << a.name;
+                }
+        for (const auto &i : book.items)
+            if (has(i.description) || has(i.code)) {
+                sources << "item:" + i.id;
+                names << i.description;
+            }
+        if (sources.size() == 1)
+            return sources.first();
+        if (sources.size() > 1)
+            fail(QString("%1 matches more than one entry in the price book: %2. Give more of the name.")
+                     .arg(reference, names.join(", ")));
+        else
+            fail(QString("There is no %1 %2 in the price book; mortar %3 lists them.")
+                     .arg(itemsOnly ? "item" : "assembly or item", reference, itemsOnly ? "items" : "items and mortar assemblies"));
         return {};
     }
     // Runs backend calls for each option given; false at the first refusal.

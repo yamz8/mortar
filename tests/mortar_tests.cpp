@@ -502,6 +502,16 @@ private slots:
         QCOMPARE(run({"add-component", "Interior partition", "09 22 16", "--factor", "3"}), 0);
         QCOMPARE(run({"import", job, dir.filePath("takeoff.csv"), "--json"}), 0);
         QCOMPARE(run({"price", job, "Doors", "nothing like it"}), 1);
+        // Part of a name will do when only one entry has it.
+        QCOMPARE(run({"price", job, "Doors", "09"}), 1);
+        QCOMPARE(run({"price", job, "Doors", "board"}), 0);
+        {
+            FakePicker picker;
+            Backend backend(&picker, book);
+            QVERIFY(backend.openEstimateAt(job, false));
+            QCOMPARE(backend.estimate().lines[1].source, "item:" + backend.priceBook().findItem("Gypsum board")->id);
+        }
+        QCOMPARE(run({"price", job, "Doors", "none"}), 0);
         QCOMPARE(run({"set-line", job, "1", "--quantity", "100"}), 0);
         QCOMPARE(run({"export", job, dir.filePath("bid.pdf")}), 0);
         QCOMPARE(run({"sov", job, dir.filePath("sov.csv")}), 0);
