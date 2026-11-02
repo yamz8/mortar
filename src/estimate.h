@@ -106,6 +106,29 @@ struct EstimateLine {
     bool fromTakeoff = false;
 };
 
+// A fixed sum carried in the bid for work not yet chosen, like door
+// hardware. Overhead and profit aren't added to it, as AIA A201 has it: the
+// allowance is the cost, and the contract is adjusted by what it really
+// comes to.
+struct Allowance {
+    int id = 0;
+    QString description;
+    // The CSI division it belongs to, if any; only for reading.
+    QString division;
+    Cents amount = 0;
+};
+
+// A price to add or take away from the bid (a deduct is below zero) if the
+// owner takes it. It is the price to the owner, markups and all. Accepted
+// alternates join the contract and the schedule of values; the bid shows
+// them all under the base bid either way.
+struct Alternate {
+    int id = 0;
+    QString description;
+    Cents amount = 0;
+    bool accepted = false;
+};
+
 struct Estimate {
     EstimateInfo info;
     double overhead = 10;
@@ -114,6 +137,8 @@ struct Estimate {
     // marked-up amount per division.
     bool showMarkups = false;
     QList<EstimateLine> lines;
+    QList<Allowance> allowances;
+    QList<Alternate> alternates;
     // The price entries the lines use, as they were when they were priced,
     // so an estimate keeps its prices when the price book changes later.
     PriceBook prices;
@@ -124,6 +149,8 @@ struct Estimate {
 
     EstimateLine *line(int id);
     const EstimateLine *line(int id) const;
+    Allowance *allowance(int id);
+    Alternate *alternate(int id);
     QJsonObject toJson() const;
     static Estimate fromJson(const QJsonObject &object);
 };
@@ -172,12 +199,19 @@ struct Costing {
     CostParts direct;
     Cents overhead = 0;
     Cents profit = 0;
+    // Direct cost, overhead, and profit: what the divisions add up to.
+    Cents marked = 0;
+    Cents allowances = 0;
+    // The base bid: the marked-up work and the allowances.
     Cents total = 0;
+    // Accepted alternates, and the contract with them.
+    Cents accepted = 0;
+    Cents contract = 0;
     int unpriced = 0;
 };
 
 // Overhead is a percent of direct cost; profit a percent of direct cost and
-// overhead together.
+// overhead together. Allowances are added after both.
 Costing costEstimate(const Estimate &estimate);
 
 struct SovLine {
@@ -187,9 +221,15 @@ struct SovLine {
 };
 
 // One line per CSI division, with overhead and profit spread over the
-// divisions by their share of direct cost, to the cent, so the schedule adds
-// up to the bid exactly.
-QList<SovLine> scheduleOfValues(const Costing &costing);
+// divisions by their share of direct cost, to the cent, so they add up to
+// the marked-up work exactly.
+QList<SovLine> divisionValues(const Costing &costing);
+// The divisions, then each allowance (AL1, AL2, ...) and each accepted
+// alternate (ALT1, ...), adding up to the contract.
+QList<SovLine> scheduleOfValues(const Estimate &estimate, const Costing &costing);
+// "AL2" or "ALT1": the number Spire knows the line by.
+QString allowanceCode(const Estimate &estimate, int id);
+QString alternateCode(const Estimate &estimate, int id);
 // The schedule as the CSV Spire imports: Code, Description, Quantity, Unit,
 // Unit price, Amount, each division one lump sum.
 QString scheduleOfValuesCsv(const QList<SovLine> &lines);

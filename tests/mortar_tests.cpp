@@ -177,7 +177,7 @@ private slots:
     {
         const PriceBook book = sampleBook();
         const Costing c = costEstimate(sampleEstimate(book));
-        const QList<SovLine> sov = scheduleOfValues(c);
+        const QList<SovLine> sov = divisionValues(c);
         QCOMPARE(sov.size(), 2);
         QCOMPARE(sov[0].code, QString("03"));
         QCOMPARE(sov[0].description, QString("03 Concrete"));
@@ -201,14 +201,47 @@ private slots:
             c.divisions << division;
             c.direct.material += 100;
         }
-        c.total = 1000;
-        const QList<SovLine> sov = scheduleOfValues(c);
+        c.marked = 1000;
+        const QList<SovLine> sov = divisionValues(c);
         Cents sum = 0;
         for (const auto &l : sov) {
             QVERIFY(l.amount == 333 || l.amount == 334);
             sum += l.amount;
         }
         QCOMPARE(sum, Cents(1000));
+    }
+
+    void allowancesAndAlternatesJoinTheBidAndTheSchedule()
+    {
+        const PriceBook book = sampleBook();
+        Estimate e = sampleEstimate(book);
+        e.allowances << Allowance{10, "Door hardware", "08", 500000} << Allowance{11, "Signage", {}, 120000};
+        e.alternates << Alternate{12, "Solid-core doors", 240000, false} << Alternate{13, "Omit ceiling", -85000, true};
+        e.nextId = 14;
+        const Costing c = costEstimate(e);
+        // No overhead or profit on allowances; alternates only once accepted.
+        QCOMPARE(c.marked, Cents(1352580));
+        QCOMPARE(c.allowances, Cents(620000));
+        QCOMPARE(c.total, Cents(1972580));
+        QCOMPARE(c.accepted, Cents(-85000));
+        QCOMPARE(c.contract, Cents(1887580));
+
+        const QList<SovLine> sov = scheduleOfValues(e, c);
+        QCOMPARE(sov.size(), 5);
+        QCOMPARE(sov[2].code, QString("AL1"));
+        QCOMPARE(sov[2].description, QString("Allowance: Door hardware"));
+        QCOMPARE(sov[3].code, QString("AL2"));
+        QCOMPARE(sov[4].code, QString("ALT2"));
+        QCOMPARE(sov[4].description, QString("Alternate 2: Omit ceiling"));
+        QCOMPARE(sov[4].amount, Cents(-85000));
+        Cents sum = 0;
+        for (const auto &l : sov)
+            sum += l.amount;
+        QCOMPARE(sum, c.contract);
+
+        const Estimate back = Estimate::fromJson(e.toJson());
+        QCOMPARE(back.toJson(), e.toJson());
+        QCOMPARE(back.nextId, 14);
     }
 
     void estimateRoundTripsThroughJson()
@@ -516,6 +549,16 @@ private slots:
         QCOMPARE(run({"export", job, dir.filePath("bid.pdf")}), 0);
         QCOMPARE(run({"sov", job, dir.filePath("sov.csv")}), 0);
         QCOMPARE(run({"summary", job, "--json"}), 0);
+        QCOMPARE(run({"add-allowance", job, "--description", "Hardware", "--amount", "1,000", "--division", "8"}), 0);
+        QCOMPARE(run({"add-alternate", job, "--description", "Omit paint", "--amount", "(250)"}), 0);
+        // A value refused leaves nothing half made.
+        QCOMPARE(run({"add-alternate", job, "--description", "Broken", "--amount", "lots"}), 1);
+        QCOMPARE(run({"set-allowance", job, "AL1", "--division", "77"}), 1);
+        QCOMPARE(run({"set-alternate", job, "Omit paint", "--accepted", "yes"}), 0);
+        QCOMPARE(run({"alternates", job, "--json"}), 0);
+        QCOMPARE(run({"add-alternate", job, "--description", "Gone"}), 0);
+        QCOMPARE(run({"remove-alternate", job, "ALT2"}), 0);
+        QCOMPARE(run({"sov", job, dir.filePath("sov.csv")}), 0);
         QCOMPARE(run({"frobnicate"}), 1);
 
         FakePicker picker;
@@ -526,6 +569,14 @@ private slots:
         QCOMPARE(backend.costing().unpriced, 2);
         QVERIFY(read(dir.filePath("bid.pdf")).startsWith("%PDF"));
         QVERIFY(read(dir.filePath("sov.csv")).contains("09,09 Finishes,1,ls,"));
+        QCOMPARE(backend.estimate().allowances.size(), 1);
+        QCOMPARE(backend.estimate().allowances[0].division, QString("08"));
+        QCOMPARE(backend.estimate().allowances[0].amount, Cents(100000));
+        QCOMPARE(backend.estimate().alternates.size(), 1);
+        QVERIFY(backend.estimate().alternates[0].accepted);
+        QCOMPARE(backend.costing().contract, backend.costing().total - 25000);
+        QVERIFY(read(dir.filePath("sov.csv")).contains("AL1,Allowance: Hardware,1,ls,1000.00,1000.00\r\n"));
+        QVERIFY(read(dir.filePath("sov.csv")).contains("ALT1,Alternate 1: Omit paint,1,ls,-250.00,-250.00\r\n"));
     }
 
     void themeFallsBackToTheDefaultAccent()

@@ -22,14 +22,15 @@ ApplicationWindow {
     readonly property color line: "#2a2a31"
     readonly property color muted: "#9a9aa3"
     property bool helpVisible: false
-    // 0 is the estimate, 1 the price items, 2 the assemblies.
+    // 0 is the estimate, 1 the price items, 2 the assemblies, 3 the
+    // allowances and alternates.
     property int page: 0
     property bool quitting: false
     // Single-key shortcuts stand aside while a text field has the keyboard.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
     readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool modal: detailsPopup.opened || importPopup.opened || confirm.opened || sourcePopup.opened
-    readonly property var currentTable: [estimateView.table, itemsView.table, assembliesView.table][page]
+    readonly property var currentTable: [estimateView.table, itemsView.table, assembliesView.table, extrasView.table][page]
 
     // Formatting goes through the backend; reading translator.language makes
     // every amount re-render when the language changes.
@@ -50,7 +51,8 @@ ApplicationWindow {
         currentTable.commit()
         if (page === 0) backend.addLine()
         else if (page === 1) backend.addItem()
-        else backend.addAssembly()
+        else if (page === 2) backend.addAssembly()
+        else extrasView.addAllowance()
     }
     // The bid on screen is the one that went out, or the person says so.
     function quit() {
@@ -77,10 +79,11 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+E"; context: Qt.ApplicationShortcut; enabled: backend.isOpen && !win.modal; onActivated: { win.currentTable.commit(); backend.exportScheduleOfValues() } }
     Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal && backend.isOpen; onActivated: { win.showPage(0); backend.importTakeoff() } }
     Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal && backend.staleCount > 0; onActivated: backend.refreshPrices() }
-    Shortcut { sequence: "A"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal && (win.page > 0 || backend.isOpen); onActivated: win.add() }
+    Shortcut { sequence: "A"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal && ((win.page === 1 || win.page === 2) || backend.isOpen); onActivated: win.add() }
     Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal; onActivated: win.showPage(0) }
     Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal; onActivated: win.showPage(1) }
     Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal; onActivated: win.showPage(2) }
+    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal; onActivated: win.showPage(3) }
     Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.modal; onActivated: backend.undo() }
     // Listed by hand: StandardKey.Redo already holds Ctrl+Shift+Z on Linux,
     // and the same key twice makes the shortcut ambiguous, so it never fires.
@@ -97,6 +100,7 @@ ApplicationWindow {
             else if (win.typing) contentRoot.forceActiveFocus()
             else if (win.page === 0) backend.selectLine(0)
             else if (win.page === 1) backend.selectItem("")
+            else if (win.page === 3) extrasView.selectedId = null
         }
     }
 
@@ -155,6 +159,7 @@ ApplicationWindow {
                         TabButton { text: qsTr("Estimate"); width: implicitWidth; onClicked: win.showPage(0) }
                         TabButton { objectName: "itemsTab"; text: qsTr("Price items"); width: implicitWidth; onClicked: win.showPage(1) }
                         TabButton { objectName: "assembliesTab"; text: qsTr("Assemblies"); width: implicitWidth; onClicked: win.showPage(2) }
+                        TabButton { objectName: "extrasTab"; text: qsTr("Allowances and alternates"); width: implicitWidth; onClicked: win.showPage(3) }
                     }
                     Item { Layout.fillWidth: true }
                     Label {
@@ -272,6 +277,7 @@ ApplicationWindow {
                 }
                 ItemsView { id: itemsView; objectName: "itemsView" }
                 AssembliesView { id: assembliesView; objectName: "assembliesView" }
+                ExtrasView { id: extrasView; objectName: "extrasView" }
             }
         }
 
@@ -295,5 +301,7 @@ ApplicationWindow {
         function onLineAdded(id) { win.page = 0 }
         function onItemAdded(id) { win.page = 1 }
         function onAssemblyAdded(id) { win.page = 2 }
+        function onAllowanceAdded(id) { win.page = 3 }
+        function onAlternateAdded(id) { win.page = 3 }
     }
 }

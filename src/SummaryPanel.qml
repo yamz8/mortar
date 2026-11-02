@@ -147,6 +147,7 @@ Rectangle {
         Amount { label: qsTr("Direct cost"); cents: panel.s.direct ?? 0; strong: true }
         Markup { label: qsTr("Overhead"); field: "overhead"; cents: panel.s.overhead ?? 0 }
         Markup { label: qsTr("Profit"); field: "profit"; cents: panel.s.profit ?? 0 }
+        Amount { label: qsTr("Allowances"); cents: panel.s.allowances ?? 0; visible: (panel.s.allowances ?? 0) !== 0 }
 
         Rectangle { Layout.fillWidth: true; height: 1; color: win.line }
 
@@ -166,6 +167,13 @@ Rectangle {
                 color: theme.accent
             }
         }
+        Amount {
+            objectName: "contractTotal"
+            label: qsTr("With accepted alternates")
+            cents: panel.s.contract ?? 0
+            faint: true
+            visible: (panel.s.accepted ?? 0) !== 0
+        }
         Label {
             Layout.fillWidth: true
             visible: (panel.s.unpriced ?? 0) > 0
@@ -184,7 +192,7 @@ Rectangle {
                 Layout.fillWidth: true
                 highlighted: true
                 text: qsTr("Export bid")
-                enabled: (panel.s.direct ?? 0) > 0
+                enabled: (panel.s.total ?? 0) > 0
                 onClicked: backend.exportBid()
             }
             Button {
@@ -193,11 +201,11 @@ Rectangle {
                 text: qsTr("Schedule of values")
                 flat: false
                 Material.background: win.raised
-                enabled: (panel.s.direct ?? 0) > 0
+                enabled: (panel.s.total ?? 0) > 0
                 onClicked: backend.exportScheduleOfValues()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
-                ToolTip.text: qsTr("One line per division, as a CSV Spire imports (Ctrl+Shift+E)")
+                ToolTip.text: qsTr("One line per division, allowance, and accepted alternate, as a CSV Spire imports (Ctrl+Shift+E)")
             }
         }
     }

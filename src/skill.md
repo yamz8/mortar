@@ -1,6 +1,6 @@
 ---
 name: mortar
-description: Construction estimating with the mortar command. Use when asked to price a takeoff, build or change a construction estimate or bid, manage a price book of items and assemblies, apply waste, overhead, or profit, break costs down by CSI division, or produce a bid PDF or a schedule of values for Spire.
+description: Construction estimating with the mortar command. Use when asked to price a takeoff, build or change a construction estimate or bid, manage a price book of items and assemblies, apply waste, overhead, or profit, break costs down by CSI division, carry allowances or price alternates, or produce a bid PDF or a schedule of values for Spire.
 ---
 
 # Mortar
@@ -39,6 +39,11 @@ mortar lines job.mortar                         # numbered lines; unpriced ones 
 mortar price job.mortar 3 "Interior partition"  # by line number or description
 mortar add-line job.mortar --description "Dumpster" --quantity 4 --unit EA --price "Dumpster haul"
 mortar set-line job.mortar 3 --waste 12         # empty --waste goes back to each item's own
+mortar add-allowance job.mortar --description "Door hardware" --amount 5000 --division 08
+mortar add-alternate job.mortar --description "Solid-core doors" --amount 2400
+mortar add-alternate job.mortar --description "Omit storage ceilings" --amount -1850   # a deduct
+mortar set-alternate job.mortar ALT1 --accepted yes  # when the owner takes it
+mortar allowances job.mortar; mortar alternates job.mortar
 mortar summary job.mortar                       # cost by division, markups, bid total
 mortar export job.mortar bid.pdf
 mortar sov job.mortar sov.csv                   # then: spire import project.spire sov.csv
@@ -54,6 +59,13 @@ mortar sov job.mortar sov.csv                   # then: spire import project.spi
 - Overhead is a percent of direct cost; profit a percent of direct cost
   plus overhead. The schedule of values has one lump-sum line per CSI
   division with the markups spread over them, adding up to the bid exactly.
+- Allowances are fixed sums added to the bid after overhead and profit,
+  with no markup. Alternates are prices to the owner (markups included),
+  listed under the base bid and not in it; accepted ones are added to the
+  contract. The schedule of values gets a line per allowance (AL1, AL2, ...)
+  and per accepted alternate (ALT1, ...), adding up to the contract.
+- Allowances and alternates are named by number, code (AL2, ALT1), or
+  description.
 - Lines that are not priced are left out of the totals; `summary` says how
   many. Check that before exporting.
 - `--pricebook <file>` uses another price book, for trying things out.

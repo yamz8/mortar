@@ -1,5 +1,5 @@
 pkgname=mortar
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Construction estimating: price book and assemblies, Plumb takeoffs, markups, CSI divisions, bid PDF, schedule of values for Spire'
 arch=('x86_64' 'aarch64')

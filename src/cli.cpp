@@ -23,7 +23,9 @@ namespace {
 const QStringList Commands = {"new",        "info",       "set",        "import",        "lines",       "add-line",
                               "price",      "set-line",   "remove-line", "update-prices", "summary",     "export",
                               "sov",        "items",      "add-item",   "set-item",      "import-prices", "assemblies",
-                              "add-assembly", "add-component", "skill", "help"};
+                              "add-assembly", "add-component", "allowances", "add-allowance", "set-allowance",
+                              "remove-allowance", "alternates", "add-alternate", "set-alternate", "remove-alternate",
+                              "skill", "help"};
 
 void print(FILE *stream, const QString &text) { fprintf(stream, "%s\n", qPrintable(text)); }
 void print(const QJsonObject &object) { fprintf(stdout, "%s", QJsonDocument(object).toJson().constData()); }
@@ -471,8 +473,21 @@ int summary(const QStringList &arguments) {
                 .arg(m(c.direct.total()), m(c.direct.material), m(c.direct.labor), m(c.direct.equipment),
                      m(c.direct.waste))
          << QString("Overhead %1\t%2").arg(formatPercent(e.overhead), m(c.overhead))
-         << QString("Profit %1\t%2").arg(formatPercent(e.profit), m(c.profit))
-         << QString("Bid total\t%1").arg(m(c.total));
+         << QString("Profit %1\t%2").arg(formatPercent(e.profit), m(c.profit));
+    for (const auto &a : e.allowances)
+        text << QString("Allowance: %1\t%2").arg(a.description, m(a.amount));
+    text << QString("Bid total\t%1").arg(m(c.total));
+    QJsonArray alternates;
+    for (int i = 0; i < e.alternates.size(); ++i) {
+        const Alternate &a = e.alternates[i];
+        text << QString("Alternate %1: %2\t%3%4")
+                    .arg(i + 1)
+                    .arg(a.description, a.amount < 0 ? "deduct " + m(-a.amount) : "add " + m(a.amount),
+                         a.accepted ? " (accepted)" : "");
+        alternates.append(QJsonObject{{"description", a.description}, {"amount", amount(a.amount)}, {"accepted", a.accepted}});
+    }
+    if (c.accepted != 0)
+        text << QString("Contract with accepted alternates\t%1").arg(m(c.contract));
     if (c.unpriced > 0)
         text << QString("%1 lines are not priced and are not in the total.").arg(c.unpriced);
     return command.done(text.join("\n"), {{"divisions", divisions},
@@ -483,7 +498,10 @@ int summary(const QStringList &arguments) {
                                           {"direct", amount(c.direct.total())},
                                           {"overhead", amount(c.overhead)},
                                           {"profit", amount(c.profit)},
+                                          {"allowances", amount(c.allowances)},
                                           {"total", amount(c.total)},
+                                          {"alternates", alternates},
+                                          {"contract", amount(c.contract)},
                                           {"unpriced", c.unpriced}});
 }
 
@@ -511,7 +529,7 @@ int sov(const QStringList &arguments) {
     if (target.isEmpty())
         return fail("Name the CSV to write, or - for standard output.");
     if (target == "-") {
-        const QList<SovLine> lines = scheduleOfValues(command.b().costing());
+        const QList<SovLine> lines = scheduleOfValues(command.b().estimate(), command.b().costing());
         if (lines.isEmpty())
             return fail("There is nothing priced to schedule yet.");
         fputs(scheduleOfValuesCsv(lines).toUtf8().constData(), stdout);
@@ -521,7 +539,7 @@ int sov(const QStringList &arguments) {
         return fail(command.b().error());
     const QString written = command.b().lastExport();
     return command.done("Wrote " + written + "; import it with: spire import <project.spire> " + target,
-                        {{"file", written}, {"total", amount(command.b().costing().total)}});
+                        {{"file", written}, {"total", amount(command.b().costing().contract)}});
 }
 
 int items(const QStringList &arguments) {
@@ -650,6 +668,135 @@ int addComponent(const QStringList &arguments) {
                         toJson(command.b().priceBook(), *command.b().priceBook().assembly(assemblyId)));
 }
 
+// Allowances and alternates work the same way from the command line: the
+// list, add, set, and remove commands of each are made from one of these.
+struct Extras {
+    QString kind;   // "allowance" or "alternate"
+    QString plural; // "allowances" or "alternates"
+    QStringList fields;
+};
+
+const Extras AllowanceKind{"allowance", "allowances", {"description", "amount", "division"}};
+const Extras AlternateKind{"alternate", "alternates", {"description", "amount", "accepted"}};
+
+QVariantList extrasOf(Backend &b, const Extras &k) { return k.kind == "allowance" ? b.allowances() : b.alternates(); }
+
+QJsonObject extraJson(const QVariantMap &row, const Extras &k) {
+    QJsonObject o{{"code", row.value("code").toString()},
+                  {"description", row.value("description").toString()},
+                  {"amount", amount(row.value("amount"))}};
+    if (k.kind == "allowance")
+        o.insert("division", row.value("division").toString());
+    else
+        o.insert("accepted", row.value("accepted").toBool());
+    return o;
+}
+
+// One named by its number, its code (AL2, ALT1), or its description.
+int findExtra(Command &command, const Extras &k, const QString &reference) {
+    const QString ref = reference.simplified();
+    const QVariantList rows = extrasOf(command.b(), k);
+    bool number = false;
+    const int n = ref.toInt(&number);
+    if (number && n >= 1 && n <= rows.size())
+        return rows[n - 1].toMap().value("id").toInt();
+    for (const QVariant &value : rows) {
+        const QVariantMap row = value.toMap();
+        if (row.value("code").toString().compare(ref, Qt::CaseInsensitive) == 0 ||
+            row.value("description").toString().simplified().compare(ref, Qt::CaseInsensitive) == 0)
+            return row.value("id").toInt();
+    }
+    fail(QString("There is no %1 %2; mortar %3 lists them.").arg(k.kind, reference, k.plural));
+    return 0;
+}
+
+void extraOptions(Command &command, const Extras &k) {
+    command.option("description", "What it is", "text");
+    command.option("amount", k.kind == "allowance" ? "The sum carried in the bid"
+                                                   : "The price to the owner; below zero for a deduct", "amount");
+    if (k.kind == "allowance")
+        command.option("division", "CSI division it belongs to, like 08", "division");
+    else
+        command.option("accepted", "Whether the owner took it: yes or no", "yes|no");
+}
+
+bool applyExtra(Command &command, const Extras &k, int id) {
+    for (const QString &field : k.fields) {
+        if (!command.parser.isSet(field))
+            continue;
+        const QString value = command.parser.value(field);
+        const bool ok = k.kind == "allowance" ? command.b().setAllowanceField(id, field, value)
+                                              : command.b().setAlternateField(id, field, value);
+        if (!ok)
+            return !fail(command.b().error());
+    }
+    return true;
+}
+
+int listExtras(const QStringList &arguments, const Extras &k) {
+    Command command(k.plural, k.kind == "allowance" ? "List the allowances carried in the bid."
+                                                     : "List the alternates, and which the owner accepted.");
+    if (!command.start(arguments))
+        return 1;
+    QJsonArray array;
+    QStringList text;
+    const QString currency = command.b().estimate().info.currency;
+    for (const QVariant &value : extrasOf(command.b(), k)) {
+        const QVariantMap row = value.toMap();
+        array.append(extraJson(row, k));
+        text << QString("%1\t%2\t%3\t%4")
+                    .arg(row.value("code").toString(), row.value("description").toString(),
+                         formatMoney(row.value("amount").toLongLong(), currency),
+                         k.kind == "allowance" ? row.value("division").toString()
+                                               : row.value("accepted").toBool() ? "accepted" : "");
+    }
+    if (text.isEmpty())
+        text << QString("No %1 yet.").arg(k.plural);
+    return command.done(text.join("\n"), {{k.plural, array}});
+}
+
+int addExtra(const QStringList &arguments, const Extras &k) {
+    Command command("add-" + k.kind, k.kind == "allowance" ? "Carry an allowance in the bid."
+                                                           : "Add an alternate to the bid.");
+    extraOptions(command, k);
+    if (!command.start(arguments))
+        return 1;
+    const int id = k.kind == "allowance" ? command.b().addAllowance() : command.b().addAlternate();
+    if (!id)
+        return fail(command.b().error());
+    // Nothing is left half made when a value is refused.
+    if (!applyExtra(command, k, id)) {
+        k.kind == "allowance" ? command.b().removeAllowance(id) : command.b().removeAlternate(id);
+        return 1;
+    }
+    const QVariantList rows = extrasOf(command.b(), k);
+    const QVariantMap row = rows.last().toMap();
+    return command.done("Added " + row.value("code").toString(), extraJson(row, k));
+}
+
+int setExtra(const QStringList &arguments, const Extras &k) {
+    Command command("set-" + k.kind, QString("Change an %1.").arg(k.kind), true, {k.kind});
+    extraOptions(command, k);
+    if (!command.start(arguments))
+        return 1;
+    const int id = findExtra(command, k, command.argument(2));
+    if (!id || !applyExtra(command, k, id))
+        return 1;
+    return command.done(QString("Updated the %1").arg(k.kind));
+}
+
+int removeExtra(const QStringList &arguments, const Extras &k) {
+    Command command("remove-" + k.kind, QString("Remove an %1 from the estimate.").arg(k.kind), true, {k.kind});
+    if (!command.start(arguments))
+        return 1;
+    const int id = findExtra(command, k, command.argument(2));
+    if (!id)
+        return 1;
+    if (!(k.kind == "allowance" ? command.b().removeAllowance(id) : command.b().removeAlternate(id)))
+        return fail(command.b().error());
+    return command.done(QString("Removed the %1").arg(k.kind));
+}
+
 int skill(const QStringList &arguments) {
     if (arguments.value(2) != "install")
         return fail("Usage: mortar skill install");
@@ -683,6 +830,11 @@ QString cliSummary() {
            "  import-prices <prices.csv>              Add or update items from a spreadsheet\n"
            "  add-assembly --name .. --unit ..        Add an assembly\n"
            "  add-component <assembly> <item> --factor N\n"
+           "  allowances | alternates <estimate>      List them\n"
+           "  add-allowance <estimate> --description .. --amount .. [--division 08]\n"
+           "  add-alternate <estimate> --description .. --amount .. (below zero to deduct)\n"
+           "  set-allowance | set-alternate <estimate> <number> (--accepted yes when the owner takes one)\n"
+           "  remove-allowance | remove-alternate <estimate> <number>\n"
            "  skill install                           Install the agent skill\n\n"
            "Every command takes --help, --json for machine-readable output, and --pricebook <file>.";
 }
@@ -707,6 +859,14 @@ int runCli(const QStringList &arguments) {
         {"add-item", addItem},      {"set-item", setItem},
         {"import-prices", importPrices}, {"assemblies", assemblies},
         {"add-assembly", addAssembly}, {"add-component", addComponent},
+        {"allowances", [](const QStringList &a) { return listExtras(a, AllowanceKind); }},
+        {"add-allowance", [](const QStringList &a) { return addExtra(a, AllowanceKind); }},
+        {"set-allowance", [](const QStringList &a) { return setExtra(a, AllowanceKind); }},
+        {"remove-allowance", [](const QStringList &a) { return removeExtra(a, AllowanceKind); }},
+        {"alternates", [](const QStringList &a) { return listExtras(a, AlternateKind); }},
+        {"add-alternate", [](const QStringList &a) { return addExtra(a, AlternateKind); }},
+        {"set-alternate", [](const QStringList &a) { return setExtra(a, AlternateKind); }},
+        {"remove-alternate", [](const QStringList &a) { return removeExtra(a, AlternateKind); }},
         {"skill", skill},
     };
     if (!handlers.contains(name))

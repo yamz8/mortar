@@ -215,6 +215,20 @@ const EstimateLine *Estimate::line(int id) const {
     return nullptr;
 }
 
+Allowance *Estimate::allowance(int id) {
+    for (auto &a : allowances)
+        if (a.id == id)
+            return &a;
+    return nullptr;
+}
+
+Alternate *Estimate::alternate(int id) {
+    for (auto &a : alternates)
+        if (a.id == id)
+            return &a;
+    return nullptr;
+}
+
 QJsonObject Estimate::toJson() const {
     QJsonArray lineArray;
     for (const auto &l : lines) {
@@ -227,11 +241,24 @@ QJsonObject Estimate::toJson() const {
             o.insert("fromTakeoff", true);
         lineArray.append(o);
     }
+    QJsonArray allowanceArray, alternateArray;
+    for (const auto &a : allowances) {
+        QJsonObject o{{"id", a.id}, {"description", a.description}, {"amount", double(a.amount)}};
+        if (!a.division.isEmpty())
+            o.insert("division", a.division);
+        allowanceArray.append(o);
+    }
+    for (const auto &a : alternates) {
+        QJsonObject o{{"id", a.id}, {"description", a.description}, {"amount", double(a.amount)}};
+        if (a.accepted)
+            o.insert("accepted", true);
+        alternateArray.append(o);
+    }
     QJsonObject prices = this->prices.toJson();
     prices.remove("format");
     prices.remove("version");
     prices.remove("takeoffNames");
-    return {{"format", "mortar-estimate"},
+    QJsonObject o{{"format", "mortar-estimate"},
             {"version", 1},
             {"name", info.name},
             {"location", info.location},
@@ -248,6 +275,11 @@ QJsonObject Estimate::toJson() const {
             {"prices", prices},
             {"nextId", nextId},
             {"exportedTotal", double(exportedTotal)}};
+    if (!allowanceArray.isEmpty())
+        o.insert("allowances", allowanceArray);
+    if (!alternateArray.isEmpty())
+        o.insert("alternates", alternateArray);
+    return o;
 }
 
 Estimate Estimate::fromJson(const QJsonObject &o) {
@@ -279,6 +311,24 @@ Estimate Estimate::fromJson(const QJsonObject &o) {
             l.id = highest + 1;
         highest = std::max(highest, l.id);
         e.lines.append(l);
+    }
+    // Allowances and alternates share the lines' numbering, so ids stay
+    // unique across the three.
+    auto takeId = [&](int id) {
+        if (id <= 0)
+            id = highest + 1;
+        highest = std::max(highest, id);
+        return id;
+    };
+    for (const auto &value : o.value("allowances").toArray()) {
+        const QJsonObject ao = value.toObject();
+        e.allowances.append({takeId(ao.value("id").toInt()), ao.value("description").toString(),
+                             ao.value("division").toString(), Cents(ao.value("amount").toDouble())});
+    }
+    for (const auto &value : o.value("alternates").toArray()) {
+        const QJsonObject ao = value.toObject();
+        e.alternates.append({takeId(ao.value("id").toInt()), ao.value("description").toString(),
+                             Cents(ao.value("amount").toDouble()), ao.value("accepted").toBool()});
     }
     e.nextId = std::max(o.value("nextId").toInt(1), highest + 1);
     e.exportedTotal = Cents(o.value("exportedTotal").toDouble(-1));
@@ -447,11 +497,46 @@ Costing costEstimate(const Estimate &estimate) {
     const Cents direct = costing.direct.total();
     costing.overhead = std::llround(double(direct) * estimate.overhead / 100);
     costing.profit = std::llround(double(direct + costing.overhead) * estimate.profit / 100);
-    costing.total = direct + costing.overhead + costing.profit;
+    costing.marked = direct + costing.overhead + costing.profit;
+    for (const auto &a : estimate.allowances)
+        costing.allowances += a.amount;
+    costing.total = costing.marked + costing.allowances;
+    for (const auto &a : estimate.alternates)
+        if (a.accepted)
+            costing.accepted += a.amount;
+    costing.contract = costing.total + costing.accepted;
     return costing;
 }
 
-QList<SovLine> scheduleOfValues(const Costing &costing) {
+QString allowanceCode(const Estimate &estimate, int id) {
+    for (int i = 0; i < estimate.allowances.size(); ++i)
+        if (estimate.allowances[i].id == id)
+            return "AL" + QString::number(i + 1);
+    return {};
+}
+
+QString alternateCode(const Estimate &estimate, int id) {
+    for (int i = 0; i < estimate.alternates.size(); ++i)
+        if (estimate.alternates[i].id == id)
+            return "ALT" + QString::number(i + 1);
+    return {};
+}
+
+QList<SovLine> scheduleOfValues(const Estimate &estimate, const Costing &costing) {
+    QList<SovLine> lines = divisionValues(costing);
+    for (const auto &a : estimate.allowances)
+        lines.append({allowanceCode(estimate, a.id),
+                      tr("Allowance: %1").arg(a.description.isEmpty() ? tr("untitled") : a.description), a.amount});
+    for (const auto &a : estimate.alternates)
+        if (a.accepted)
+            lines.append({alternateCode(estimate, a.id),
+                          tr("Alternate %1: %2")
+                              .arg(alternateCode(estimate, a.id).mid(3), a.description.isEmpty() ? tr("untitled") : a.description),
+                          a.amount});
+    return lines;
+}
+
+QList<SovLine> divisionValues(const Costing &costing) {
     QList<SovLine> lines;
     const Cents direct = costing.direct.total();
     if (direct <= 0)
@@ -461,7 +546,7 @@ QList<SovLine> scheduleOfValues(const Costing &costing) {
     QList<long double> remainders;
     Cents assigned = 0;
     for (const auto &d : costing.divisions) {
-        const long double exact = (long double)costing.total * d.cost.total() / direct;
+        const long double exact = (long double)costing.marked * d.cost.total() / direct;
         const Cents whole = Cents(std::floor(exact));
         lines.append({d.division, divisionTitle(d.division), whole});
         remainders.append(exact - whole);
@@ -470,7 +555,7 @@ QList<SovLine> scheduleOfValues(const Costing &costing) {
     QList<int> order(lines.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return remainders[a] > remainders[b]; });
-    for (int i = 0; assigned < costing.total && !order.isEmpty(); ++i, ++assigned)
+    for (int i = 0; assigned < costing.marked && !order.isEmpty(); ++i, ++assigned)
         lines[order[i % order.size()]].amount++;
     return lines;
 }

@@ -205,6 +205,63 @@ private slots:
         QVERIFY(w.find("componentTable"));
     }
 
+    void addsAllowancesAndAlternates()
+    {
+        Window w;
+        QVERIFY(w.window);
+        w.key(Qt::Key_4);
+        QTRY_VERIFY(w.find("addAllowance"));
+        // A adds an allowance and starts on its description; Tab goes on to
+        // the division and the amount.
+        w.key(Qt::Key_A);
+        QTRY_VERIFY(w.find("cellEditor"));
+        w.type("Hardware");
+        w.key(Qt::Key_Tab);
+        w.type("8");
+        w.key(Qt::Key_Tab);
+        w.type("500");
+        w.key(Qt::Key_Return);
+        QTRY_COMPARE(w.backend->estimate().allowances.size(), 1);
+        QTRY_COMPARE(w.backend->estimate().allowances[0].amount, Cents(50000));
+        QCOMPARE(w.backend->estimate().allowances[0].description, QString("Hardware"));
+        QCOMPARE(w.backend->estimate().allowances[0].division, QString("08"));
+        w.key(Qt::Key_Escape);
+        QTRY_VERIFY(!w.find("cellEditor"));
+        // Allowances are added after the markups: $1,899.70 + $500.
+        QCOMPARE(w.backend->costing().total, Cents(239970));
+
+        // Shift+A adds an alternate; an alternate has no division, so Tab
+        // goes straight to its amount.
+        w.key(Qt::Key_A, Qt::ShiftModifier);
+        QTRY_VERIFY(w.find("cellEditor"));
+        w.type("Omit paint");
+        w.key(Qt::Key_Tab);
+        w.type("-120");
+        w.key(Qt::Key_Return);
+        QTRY_COMPARE(w.backend->estimate().alternates.size(), 1);
+        QTRY_COMPARE(w.backend->estimate().alternates[0].amount, Cents(-12000));
+        // Enter on the last row closes the editor and keeps the row selected.
+        QTRY_VERIFY(!w.find("cellEditor"));
+        // X marks it accepted; the bid stays, the contract drops.
+        w.key(Qt::Key_X);
+        QTRY_VERIFY(w.backend->estimate().alternates[0].accepted);
+        QCOMPARE(w.backend->costing().total, Cents(239970));
+        QCOMPARE(w.backend->costing().contract, Cents(227970));
+        w.key(Qt::Key_1);
+        QTRY_COMPARE(w.text("bidTotal"), QString("$2,399.70"));
+        QTRY_VERIFY(w.find("contractTotal"));
+        w.key(Qt::Key_4);
+        w.key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!w.backend->estimate().alternates[0].accepted);
+
+        const QString out = qEnvironmentVariable("MORTAR_SCREENSHOTS");
+        if (!out.isEmpty()) {
+            w.key(Qt::Key_X);
+            w.settle();
+            w.window->grabWindow().save(out + "/extras.png");
+        }
+    }
+
     void helpListsTheShortcuts()
     {
         Window w;

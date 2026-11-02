@@ -120,9 +120,7 @@ void render(Canvas &c, const Costing &costing) {
     auto money = [&](Cents value) { return formatMoney(value, info.currency); };
     const qreal w = c.width;
 
-    c.text(0, c.y, w * .65, 52, tr("Bid proposal"), font(20, true), Ink, c.lead());
-    c.text(w * .65, c.y, w * .35, 52, dateText(info.bidDate.isValid() ? info.bidDate : QDate::currentDate()), font(11),
-           Ink, c.trail());
+    c.text(0, c.y, w, 52, tr("Bid proposal"), font(20, true), Ink, c.lead());
     c.y += 60;
     c.hline(0, c.y, w, Ink, 2.5);
     c.y += 18;
@@ -132,7 +130,7 @@ void render(Canvas &c, const Costing &costing) {
     const QList<QList<Field>> columns = {
         {{tr("To"), info.client}, {tr("Project"), info.name}},
         {{tr("From"), info.contractor}, {tr("Location"), info.location}},
-        {{tr("Prepared by"), info.estimator}, {tr("Bid date"), dateText(info.bidDate)}},
+        {{tr("Prepared by"), info.estimator}, {tr("Bid date"), dateText(info.bidDate.isValid() ? info.bidDate : QDate::currentDate())}},
     };
     const qreal colWidth = (w - 40) / 3;
     for (int col = 0; col < columns.size(); ++col)
@@ -177,11 +175,62 @@ void render(Canvas &c, const Costing &costing) {
         row({}, tr("Overhead (%1)").arg(formatPercent(e.overhead)), money(costing.overhead), false, false);
         row({}, tr("Profit (%1)").arg(formatPercent(e.profit)), money(costing.profit), false, false);
     } else {
-        for (const auto &line : scheduleOfValues(costing))
+        for (const auto &line : divisionValues(costing))
             row(line.code, divisionName(line.code), money(line.amount), false, false);
     }
+    // Allowances after the markups, since none are added to them.
+    for (const auto &a : e.allowances)
+        row(a.division, tr("Allowance: %1").arg(a.description), money(a.amount), false, false);
     row({}, tr("Total bid"), money(costing.total), true, true);
+    if (!e.allowances.isEmpty()) {
+        c.y += 10;
+        c.paragraph(0, w, tr("Allowances are included in the total bid. The contract sum is adjusted by the difference "
+                             "between each allowance and the actual cost of the work it covers."),
+                    font(8.5), Faint);
+    }
     c.y += 40;
+
+    // Alternates, each to be taken or not; none are in the total.
+    if (!e.alternates.isEmpty()) {
+        c.ensure(36 + 42 + 38 * 2);
+        c.text(0, c.y, w, 36, tr("Alternates"), font(11, true), Ink, c.lead());
+        c.y += 40;
+        c.paragraph(0, w, tr("Not included in the total bid. Mark each alternate accepted or declined."), font(9),
+                    Faint);
+        c.y += 12;
+        const qreal boxW = 200, priceW = w * .2;
+        auto altRow = [&](const QString &number, const QString &label, const QString &price, bool header) {
+            const qreal h = 38;
+            c.ensure(h);
+            if (header)
+                c.fill(0, c.y, w, h, Shade);
+            const QFont f = font(9.5, header);
+            c.text(10, c.y, codeW - 10, h, number, f, header ? Ink : Faint, c.lead());
+            c.text(codeW, c.y, w - codeW - priceW - boxW - 30, h, label, f, Ink, c.lead());
+            c.text(w - boxW - priceW - 20, c.y, priceW, h, price, f, Ink, c.trail());
+            // A box to tick under each of Accepted and Declined.
+            for (int k = 0; k < 2; ++k) {
+                const qreal centre = w - boxW + 50 + k * 100;
+                if (header) {
+                    c.text(centre - 50, c.y, 100, h, k == 0 ? tr("Accepted") : tr("Declined"), font(8, true), Ink,
+                           Qt::AlignHCenter);
+                } else {
+                    c.painter.setPen(QPen(Ink, 1));
+                    c.painter.setBrush(Qt::NoBrush);
+                    c.painter.drawRect(c.place(centre - 7, c.y + h / 2 - 7, 14, 14));
+                }
+            }
+            c.y += h;
+            c.hline(0, c.y, w, Rule);
+        };
+        altRow(tr("No."), tr("Alternate"), tr("Price"), true);
+        for (int i = 0; i < e.alternates.size(); ++i) {
+            const Alternate &a = e.alternates[i];
+            const QString price = a.amount < 0 ? tr("Deduct %1").arg(money(-a.amount)) : tr("Add %1").arg(money(a.amount));
+            altRow(QLocale().toString(i + 1), a.description, price, false);
+        }
+        c.y += 40;
+    }
 
     if (!info.notes.trimmed().isEmpty()) {
         c.ensure(90);

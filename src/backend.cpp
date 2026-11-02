@@ -136,10 +136,38 @@ QVariantMap Backend::summary() const {
             {"direct", direct},
             {"overhead", double(c.overhead)},
             {"profit", double(c.profit)},
+            {"marked", double(c.marked)},
+            {"allowances", double(c.allowances)},
             {"total", double(c.total)},
+            {"accepted", double(c.accepted)},
+            {"contract", double(c.contract)},
+            {"alternateCount", int(m_estimate.alternates.size())},
             {"unpriced", c.unpriced},
             {"lineCount", int(m_estimate.lines.size())},
             {"divisions", divisions}};
+}
+
+QVariantList Backend::allowances() const {
+    QVariantList list;
+    for (const auto &a : m_estimate.allowances)
+        list << QVariantMap{{"id", a.id},
+                            {"code", allowanceCode(m_estimate, a.id)},
+                            {"description", a.description},
+                            {"division", a.division},
+                            {"divisionName", a.division.isEmpty() ? QString() : divisionName(a.division)},
+                            {"amount", double(a.amount)}};
+    return list;
+}
+
+QVariantList Backend::alternates() const {
+    QVariantList list;
+    for (const auto &a : m_estimate.alternates)
+        list << QVariantMap{{"id", a.id},
+                            {"code", alternateCode(m_estimate, a.id)},
+                            {"description", a.description},
+                            {"amount", double(a.amount)},
+                            {"accepted", a.accepted}};
+    return list;
 }
 
 QVariantList Backend::items() const {
@@ -577,6 +605,116 @@ bool Backend::removeLine(int id) {
     return done;
 }
 
+int Backend::addAllowance() {
+    if (!needEstimate())
+        return 0;
+    int id = 0;
+    change([&] {
+        Allowance a;
+        a.id = id = m_estimate.nextId++;
+        m_estimate.allowances.append(a);
+        return true;
+    });
+    if (id)
+        emit allowanceAdded(id);
+    return id;
+}
+
+bool Backend::setAllowanceField(int id, const QString &field, const QString &value) {
+    if (!needEstimate())
+        return false;
+    if (!m_estimate.allowance(id))
+        return reject(tr("That allowance is no longer in the estimate."));
+    const QString text = value.trimmed();
+    return change([&] {
+        Allowance *a = m_estimate.allowance(id);
+        if (field == "description") {
+            a->description = text;
+        } else if (field == "division") {
+            // "9", "09", or "09 71 00" all mean division 09.
+            const QString first = text.section(' ', 0, 0);
+            bool ok = false;
+            const int number = first.left(2).toInt(&ok);
+            ok = ok && (first.size() <= 2 || first.size() == 6) && number >= 0 && number <= 49;
+            if (!text.isEmpty() && !ok)
+                return reject(tr("“%1” is not a CSI division.").arg(text));
+            a->division = text.isEmpty() ? QString() : QString("%1").arg(number, 2, 10, QChar('0'));
+        } else if (field == "amount") {
+            Cents amount = 0;
+            if (!text.isEmpty() && (!parseMoney(text, &amount) || amount < 0))
+                return reject(tr("“%1” is not an amount.").arg(text));
+            a->amount = amount;
+        } else {
+            return reject(tr("Unknown allowance field “%1”.").arg(field));
+        }
+        return true;
+    });
+}
+
+bool Backend::removeAllowance(int id) {
+    if (!needEstimate() || !m_estimate.allowance(id))
+        return false;
+    return change([&] {
+        m_estimate.allowances.removeIf([&](const Allowance &a) { return a.id == id; });
+        return true;
+    });
+}
+
+int Backend::addAlternate() {
+    if (!needEstimate())
+        return 0;
+    int id = 0;
+    change([&] {
+        Alternate a;
+        a.id = id = m_estimate.nextId++;
+        m_estimate.alternates.append(a);
+        return true;
+    });
+    if (id)
+        emit alternateAdded(id);
+    return id;
+}
+
+bool Backend::setAlternateField(int id, const QString &field, const QString &value) {
+    if (!needEstimate())
+        return false;
+    if (!m_estimate.alternate(id))
+        return reject(tr("That alternate is no longer in the estimate."));
+    const QString text = value.trimmed();
+    return change([&] {
+        Alternate *a = m_estimate.alternate(id);
+        if (field == "description") {
+            a->description = text;
+        } else if (field == "amount") {
+            // A deduct is written with a minus sign or in parentheses.
+            Cents amount = 0;
+            if (!text.isEmpty() && !parseMoney(text, &amount))
+                return reject(tr("“%1” is not an amount.").arg(text));
+            a->amount = amount;
+        } else if (field == "accepted") {
+            const QString answer = text.toLower();
+            if (answer == "yes" || answer == "true" || answer == "1")
+                a->accepted = true;
+            else if (answer == "no" || answer == "false" || answer == "0")
+                a->accepted = false;
+            else
+                return reject(tr("Accepted is yes or no, not “%1”.").arg(text));
+        } else {
+            return reject(tr("Unknown alternate field “%1”.").arg(field));
+        }
+        return true;
+    });
+}
+
+bool Backend::removeAlternate(int id) {
+    if (!needEstimate() || !m_estimate.alternate(id))
+        return false;
+    return change([&] {
+        m_estimate.alternates.removeIf([&](const Alternate &a) { return a.id == id; });
+        return true;
+    });
+}
+
 bool Backend::moveLine(int id, int step) {
     if (!needEstimate())
         return false;
@@ -950,7 +1088,7 @@ void Backend::markExported() {
 bool Backend::exportBidTo(const QString &path) {
     if (!needEstimate())
         return false;
-    if (m_costing.direct.total() <= 0)
+    if (m_costing.total <= 0)
         return reject(tr("There is nothing priced to bid yet. Price the lines from the price book first."));
     QString error;
     if (!writeBid(m_estimate, m_costing, path, &error))
@@ -967,7 +1105,7 @@ bool Backend::exportBidTo(const QString &path) {
 bool Backend::exportScheduleOfValuesTo(const QString &path) {
     if (!needEstimate())
         return false;
-    const QList<SovLine> sov = scheduleOfValues(m_costing);
+    const QList<SovLine> sov = scheduleOfValues(m_estimate, m_costing);
     if (sov.isEmpty())
         return reject(tr("There is nothing priced to schedule yet. Price the lines from the price book first."));
     QString error;
@@ -975,7 +1113,7 @@ bool Backend::exportScheduleOfValuesTo(const QString &path) {
         return reject(error);
     m_lastExport = path;
     markExported();
-    setNotice(tr("Saved %1 for Spire: %n divisions.", "", sov.size()).arg(QFileInfo(path).fileName()));
+    setNotice(tr("Saved %1 for Spire: %n lines.", "", sov.size()).arg(QFileInfo(path).fileName()));
     return true;
 }
 

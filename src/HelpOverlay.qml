@@ -9,13 +9,15 @@ Rectangle {
     color: Qt.rgba(0, 0, 0, 0.72)
 
     readonly property var shortcuts: [
-        ["1  2  3", qsTr("Estimate, price items, assemblies")],
+        ["1  2  3  4", qsTr("Estimate, price items, assemblies, allowances and alternates")],
         ["Space", qsTr("Edit the selected row")],
         ["Enter", qsTr("Save and move down")],
         ["Tab", qsTr("Save and move across")],
         ["Esc", qsTr("Put the value back, then deselect")],
         ["↑ ↓  J K", qsTr("Previous or next row")],
-        ["A", qsTr("Add a line, item, or assembly")],
+        ["A", qsTr("Add a line, item, assembly, or allowance")],
+        ["Shift + A", qsTr("Add an alternate")],
+        ["X", qsTr("Mark the selected alternate accepted or not")],
         ["P", qsTr("Price the selected line")],
         ["C", qsTr("Add an item to the assembly")],
         ["Alt + ↑ ↓", qsTr("Move the line up or down")],

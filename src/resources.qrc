@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="DataTable.qml">DataTable.qml</file>
         <file alias="TableCell.qml">TableCell.qml</file>
+        <file alias="ExtrasView.qml">ExtrasView.qml</file>
         <file alias="EstimateView.qml">EstimateView.qml</file>
         <file alias="SummaryPanel.qml">SummaryPanel.qml</file>
         <file alias="ItemsView.qml">ItemsView.qml</file>

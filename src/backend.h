@@ -28,6 +28,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap summary READ summary NOTIFY dataChanged)
     Q_PROPERTY(QVariantList items READ items NOTIFY dataChanged)
     Q_PROPERTY(QVariantList assemblies READ assemblies NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList allowances READ allowances NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList alternates READ alternates NOTIFY dataChanged)
     // Price entries the estimate uses that have changed in the price book.
     Q_PROPERTY(int staleCount READ staleCount NOTIFY dataChanged)
     // The bid changed since it was last exported.
@@ -55,6 +57,8 @@ public:
     QVariantMap summary() const;
     QVariantList items() const;
     QVariantList assemblies() const;
+    QVariantList allowances() const;
+    QVariantList alternates() const;
     int staleCount() const;
     bool unexported() const;
     int selectedLine() const { return m_selectedLine; }
@@ -108,6 +112,15 @@ public:
     // Takes the price book's current prices for every line.
     Q_INVOKABLE bool refreshPrices();
 
+    // Allowances: description, division, amount. Alternates: description,
+    // amount (below zero for a deduct), accepted ("yes" or "no").
+    Q_INVOKABLE int addAllowance();
+    Q_INVOKABLE bool setAllowanceField(int id, const QString &field, const QString &value);
+    Q_INVOKABLE bool removeAllowance(int id);
+    Q_INVOKABLE int addAlternate();
+    Q_INVOKABLE bool setAlternateField(int id, const QString &field, const QString &value);
+    Q_INVOKABLE bool removeAlternate(int id);
+
     // Price items: code, description, unit, material, labor, equipment, waste.
     Q_INVOKABLE QString addItem();
     Q_INVOKABLE bool setItemField(const QString &id, const QString &field, const QString &value);
@@ -157,6 +170,8 @@ signals:
     void lineAdded(int id);
     void itemAdded(const QString &id);
     void assemblyAdded(const QString &id);
+    void allowanceAdded(int id);
+    void alternateAdded(int id);
 
 private:
     struct State {

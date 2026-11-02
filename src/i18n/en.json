@@ -59,8 +59,8 @@
     "one": "Saved %1. %n line is not priced and is not in the bid.",
     "other": "Saved %1. %n lines are not priced and are not in the bid."
   },
-  "Saved %1 for Spire: %n divisions.": {
-    "one": "Saved %1 for Spire: %n division.",
-    "other": "Saved %1 for Spire: %n divisions."
+  "Saved %1 for Spire: %n lines.": {
+    "one": "Saved %1 for Spire: %n line.",
+    "other": "Saved %1 for Spire: %n lines."
   }
 }

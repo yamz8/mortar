@@ -27,14 +27,19 @@ that Spire imports.
   only (offcuts cost material, not labor), by each item's own percent or one
   set for the line. Overhead is a percent of direct cost; profit a percent of
   direct cost and overhead.
+- **Allowances and alternates.** Carry a sum for work not yet chosen, like
+  a door hardware allowance; it is added to the bid with no overhead or
+  profit, as AIA A201 has it. Price alternates for the owner to take, adds
+  or deducts; the bid lists them under the total with boxes to tick, and the
+  ones accepted join the contract.
 - **Cost by CSI division**, with material, labor, equipment, and the waste
   included, as you price.
 - **Exports the bid** as a PDF: the total, the work by division (marked up,
-  or with overhead and profit shown), your inclusions, exclusions, and terms,
-  and lines to accept it. Letter or A4 paper, depending on the language.
+  or with overhead and profit shown), the allowances, the alternates, your
+  inclusions, exclusions, and terms, and lines to accept it. Letter or A4 paper, depending on the language.
 - **Exports the schedule of values** for Spire: one lump-sum line per
-  division with the markups spread over them, adding up to the bid to the
-  cent. In Spire, press I (or run `spire import`) and pick the file.
+  division with the markups spread over them, then one per allowance and
+  accepted alternate, adding up to the contract to the cent. In Spire, press I (or run `spire import`) and pick the file.
 - **Estimates keep their prices.** Each `.mortar` file holds a copy of the
   prices it was priced with, so changing the price book never changes a bid
   you've sent. Opening an older estimate says what changed, and U takes the
@@ -47,13 +52,15 @@ that Spire imports.
 
 | Key | Action |
 | --- | --- |
-| 1 2 3 | Estimate, price items, assemblies |
+| 1 2 3 4 | Estimate, price items, assemblies, allowances and alternates |
 | Space | Edit the selected row (price an unpriced line) |
 | Enter | Save and move down |
 | Tab / Shift + Tab | Save and move across |
 | Esc | Put the value back, then deselect |
 | ↑ ↓ or J K | Previous or next row |
-| A | Add a line, item, or assembly |
+| A | Add a line, item, assembly, or allowance |
+| Shift + A | Add an alternate |
+| X | Mark the selected alternate accepted or not |
 | P | Price the selected line |
 | C | Add an item to the selected assembly |
 | Alt + ↑ ↓ | Move the line up or down |
@@ -84,6 +91,9 @@ mortar import job.mortar takeoff.csv --dry-run
 mortar import job.mortar takeoff.csv
 mortar lines job.mortar
 mortar price job.mortar Doors "Flush wood door"
+mortar add-allowance job.mortar --description "Door hardware" --amount 5000 --division 08
+mortar add-alternate job.mortar --description "Solid-core doors" --amount 2400
+mortar set-alternate job.mortar ALT1 --accepted yes
 mortar summary job.mortar
 mortar export job.mortar bid.pdf
 mortar sov job.mortar sov.csv && spire import job.spire sov.csv
