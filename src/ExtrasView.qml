@@ -150,7 +150,7 @@ Item {
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 12
-                    Button { highlighted: true; text: qsTr("Add allowance"); onClicked: view.addAllowance() }
+                    AccentButton { text: qsTr("Add allowance"); onClicked: view.addAllowance() }
                     Button { text: qsTr("Add alternate"); onClicked: view.addAlternate() }
                 }
             }

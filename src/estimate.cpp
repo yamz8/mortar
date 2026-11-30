@@ -4,6 +4,7 @@
 #include "csv.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -167,11 +168,15 @@ QString PriceBook::sourceUnit(const QString &source) const {
 }
 
 Cents PriceBook::assemblyUnitCost(const Assembly &assembly) const {
-    double total = 0;
+    // Round each part the way one unit of a line does, then add. Rounding the
+    // sum of the unrounded parts disagrees with that by a cent, and the price
+    // book would show a different "per unit" than the estimate charges.
+    Cents total = 0;
     for (const auto &c : assembly.components)
         if (const PriceItem *i = item(c.itemId))
-            total += c.factor * double(i->unitCost());
-    return Cents(std::llround(total));
+            total += std::llround(c.factor * double(i->material)) + std::llround(c.factor * double(i->labor)) +
+                     std::llround(c.factor * double(i->equipment));
+    return total;
 }
 
 QJsonObject PriceBook::toJson() const {
@@ -275,6 +280,8 @@ QJsonObject Estimate::toJson() const {
             {"prices", prices},
             {"nextId", nextId},
             {"exportedTotal", double(exportedTotal)}};
+    if (!exportedDigest.isEmpty())
+        o.insert("exportedDigest", exportedDigest);
     if (!allowanceArray.isEmpty())
         o.insert("allowances", allowanceArray);
     if (!alternateArray.isEmpty())
@@ -332,6 +339,7 @@ Estimate Estimate::fromJson(const QJsonObject &o) {
     }
     e.nextId = std::max(o.value("nextId").toInt(1), highest + 1);
     e.exportedTotal = Cents(o.value("exportedTotal").toDouble(-1));
+    e.exportedDigest = o.value("exportedDigest").toString();
     return e;
 }
 
@@ -508,6 +516,39 @@ Costing costEstimate(const Estimate &estimate) {
     return costing;
 }
 
+QString exportFingerprint(const Estimate &estimate, const Costing &costing) {
+    const EstimateInfo &info = estimate.info;
+    QJsonArray divisions, sov, allowances, alternates;
+    for (const auto &d : costing.divisions)
+        divisions.append(QJsonArray{d.division, double(d.cost.total())});
+    for (const auto &line : scheduleOfValues(estimate, costing))
+        sov.append(QJsonArray{line.code, line.description, double(line.amount)});
+    for (const auto &a : estimate.allowances)
+        allowances.append(QJsonArray{a.description, a.division, double(a.amount)});
+    for (const auto &a : estimate.alternates)
+        alternates.append(QJsonArray{a.description, double(a.amount), a.accepted});
+    const QJsonObject object{{"name", info.name},
+                             {"location", info.location},
+                             {"client", info.client},
+                             {"contractor", info.contractor},
+                             {"estimator", info.estimator},
+                             {"bidDate", info.bidDate.isValid() ? info.bidDate.toString(Qt::ISODate) : QString()},
+                             {"currency", info.currency},
+                             {"notes", info.notes},
+                             {"overhead", estimate.overhead},
+                             {"profit", estimate.profit},
+                             {"showMarkups", estimate.showMarkups},
+                             {"total", double(costing.total)},
+                             {"contract", double(costing.contract)},
+                             {"unpriced", costing.unpriced},
+                             {"divisions", divisions},
+                             {"schedule", sov},
+                             {"allowances", allowances},
+                             {"alternates", alternates}};
+    return QString::fromLatin1(
+        QCryptographicHash::hash(QJsonDocument(object).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+}
+
 QString allowanceCode(const Estimate &estimate, int id) {
     for (int i = 0; i < estimate.allowances.size(); ++i)
         if (estimate.allowances[i].id == id)
@@ -587,6 +628,9 @@ bool readJsonFile(const QString &path, QJsonObject *object, QString *error) {
 
 bool writeTextFile(const QString &path, const QByteArray &contents, QString *error) {
     QSaveFile file(path);
+    // A directory that cannot hold a temp file must fail the save, not
+    // truncate the estimate and rewrite it in place.
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
         if (error)
             *error = tr("Could not write %1: %2").arg(path, file.errorString());

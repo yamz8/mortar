@@ -1,7 +1,10 @@
 {
   "Estimate": "Overslag",
   "Quit without exporting?": "Afslut uden at eksportere?",
-  "The estimate is saved, but the bid total changed since the bid was last exported.": "Overslaget er gemt, men tilbudssummen er ændret, siden tilbuddet sidst blev eksporteret.",
+  "The estimate is saved, but the bid changed since it was last exported.": "Overslaget er gemt, men tilbuddet er ændret, siden det sidst blev eksporteret.",
+  "Contract with accepted alternates": "Kontrakt med antagne optioner",
+  "Edit the selected assembly's items": "Redigér den valgte bygningsdels poster",
+  "Back to the assemblies": "Tilbage til bygningsdelene",
   "Quit": "Afslut",
   "Untitled estimate": "Unavngivet overslag",
   "Estimate details (Ctrl+,)": "Oplysninger om overslaget (Ctrl+,)",

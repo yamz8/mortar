@@ -46,7 +46,7 @@ that Spire imports.
   new prices. Price book edits made while an estimate is open apply to it.
 - **Saves as you go**, with undo. The price book lives in
   `~/.local/share/mortar/pricebook.json`.
-- Follows the Omarchy theme accent, window rounding, and language live.
+- Follows the Omarchy theme, light or dark, window rounding, and language live.
 
 ## Keyboard
 
@@ -63,6 +63,8 @@ that Spire imports.
 | X | Mark the selected alternate accepted or not |
 | P | Price the selected line |
 | C | Add an item to the selected assembly |
+| → | Edit the selected assembly's items |
+| ← | Back to the assemblies |
 | Alt + ↑ ↓ | Move the line up or down |
 | Delete | Delete the selected row |
 | I | Import a Plumb takeoff |
@@ -105,7 +107,7 @@ skill so coding agents know how to use them.
 
 ## Build
 
-Needs `qmake6`, `make`, a C++ compiler, and Qt 6 (base, declarative,
+Needs `cmake`, `make`, a C++ compiler, and Qt 6 (base, declarative,
 wayland), all of which come with Omarchy.
 
 ```sh

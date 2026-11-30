@@ -113,9 +113,8 @@ Popup {
                 elide: Text.ElideMiddle
                 font.pixelSize: 12
             }
-            Button {
+            AccentButton {
                 text: qsTr("Done")
-                highlighted: true
                 onClicked: {
                     if (notes.text !== notes.saved) backend.setInfo("notes", notes.text)
                     popup.forceActiveFocus()

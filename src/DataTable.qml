@@ -42,7 +42,11 @@ Item {
     readonly property bool editing: editId !== null
 
     readonly property real fixedWidth: columns.reduce((sum, c) => sum + c.width, 0)
-    readonly property real fillWidth: Math.max(120, width - fixedWidth)
+    readonly property bool hasFill: columns.some(c => c.width === 0)
+    // Wider than the pane when the fixed columns do not fit, so the cost
+    // column scrolls into view instead of being clipped at the window's minimum.
+    readonly property real tableWidth: Math.max(width, fixedWidth + (hasFill ? 120 : 0))
+    readonly property real fillWidth: Math.max(120, tableWidth - fixedWidth)
 
     function widthOf(column) { return column.width > 0 ? column.width : fillWidth }
     function columnFor(key) { return columns.find(c => c.key === key) ?? null }
@@ -127,8 +131,19 @@ Item {
     // Holds the keyboard between edits, so the window's shortcuts work.
     Item { id: keyCatcher; focus: true }
 
-    ColumnLayout {
+    Flickable {
+        id: hscroll
         anchors.fill: parent
+        contentWidth: dataTable.tableWidth
+        contentHeight: height
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+
+    ColumnLayout {
+        width: dataTable.tableWidth
+        height: hscroll.height
         spacing: 0
 
         // Column headings.
@@ -181,7 +196,7 @@ Item {
                         objectName: "row" + index
                         width: rowColumn.width
                         height: dataTable.rowHeight
-                        color: isSelected ? Qt.alpha(theme.accent, 0.12) : hover.hovered ? "#141418" : "transparent"
+                        color: isSelected ? Qt.alpha(theme.accent, 0.12) : hover.hovered ? win.raised : "transparent"
 
                         HoverHandler { id: hover }
                         TapHandler {
@@ -207,7 +222,7 @@ Item {
                                 }
                             }
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1c1c21" }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.line }
                     }
                 }
             }
@@ -239,5 +254,6 @@ Item {
                 }
             }
         }
+    }
     }
 }

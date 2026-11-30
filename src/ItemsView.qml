@@ -117,7 +117,7 @@ Item {
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 12
-                    Button { highlighted: true; text: qsTr("Add item"); onClicked: backend.addItem() }
+                    AccentButton { text: qsTr("Add item"); onClicked: backend.addItem() }
                     Button { text: qsTr("Import price list"); onClicked: backend.importPriceList() }
                 }
                 Label {

@@ -117,7 +117,7 @@ Rectangle {
                     width: parent.width - 30
                     height: 3
                     radius: 1.5
-                    color: "#26262d"
+                    color: win.line
                     Rectangle {
                         height: parent.height
                         radius: 1.5
@@ -187,10 +187,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 8
-            Button {
+            AccentButton {
                 objectName: "exportBid"
                 Layout.fillWidth: true
-                highlighted: true
                 text: qsTr("Export bid")
                 enabled: (panel.s.total ?? 0) > 0
                 onClicked: backend.exportBid()

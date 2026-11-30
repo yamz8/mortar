@@ -84,6 +84,34 @@ bool isTotalLabel(const QString &text) {
     const QString label = text.simplified().toLower();
     return label == "total" || label == "totals" || label == "grand total" || label == "subtotal";
 }
+
+// What Plumb writes for an item's total row, in each language it speaks, plus
+// the words a tidied spreadsheet uses for the same row. Compared with
+// punctuation and spaces removed, the way headings are.
+bool isTotalSheet(const QString &sheet) {
+    const QString key = normalizeHeading(sheet);
+    if (key.isEmpty())
+        return false;
+    static const QSet<QString> labels = [] {
+        const char *const plumbAllSheets[] = {
+            "All sheets", "Alla blad", "Alle Blätter", "Alle ark", "Alle bladen", "Barcha varaqlar", "Gach bileog",
+            "Kaikki lehdet", "Kõik lehed", "Laha zote", "Lahat ng sheet", "Minden lap", "Mọi tờ", "Semua helaian",
+            "Semua lembar", "Svi listovi", "Toate planșele", "Todas as folhas", "Todas as pranchas",
+            "Todas las hojas", "Tots els fulls", "Toutes les planches", "Tutte le tavole", "Tüm paftalar",
+            "Visas lapas", "Visi lapai", "Vsi listi", "Všechny listy", "Všetky listy", "Wszystkie arkusze",
+            "Öll blöð", "Όλα τα φύλλα", "Все листы", "Всички листове", "Сви листови", "Усі аркуші", "כל הגיליונות",
+            "تمام شیٹس", "كل اللوحات", "همه برگه‌ها", "सभी शीट", "সব শিট", "எல்லாத் தாள்களும்", "සියලු පත්‍ර",
+            "ทุกแผ่นแบบ", "全シート", "所有图纸", "所有圖面", "모든 시트",
+        };
+        QSet<QString> set;
+        for (const char *word : plumbAllSheets)
+            set.insert(normalizeHeading(QString::fromUtf8(word)));
+        for (const char *word : {"total", "totals", "grand total", "subtotal", "all pages", "all drawings"})
+            set.insert(normalizeHeading(QString::fromUtf8(word)));
+        return set;
+    }();
+    return labels.contains(key);
+}
 }
 
 Takeoff parseTakeoff(const QByteArray &csv) {
@@ -111,6 +139,11 @@ Takeoff parseTakeoff(const QByteArray &csv) {
     const Decimals decimals = detectDecimals(numbers);
     const bool bySheet = columns.contains(Sheet);
 
+    struct Acc {
+        TakeoffQuantity row;
+        bool hasTotal = false;
+    };
+    QList<Acc> accumulated;
     QHash<QString, int> index;
     for (int r = first; r < records.size(); ++r) {
         const CsvRecord &record = records[r];
@@ -129,28 +162,36 @@ Takeoff parseTakeoff(const QByteArray &csv) {
             continue;
         }
         const QString unit = cell(record, Unit);
+        const QString sheet = cell(record, Sheet);
+        // Plumb's total row is named, in every language, and a spreadsheet
+        // puts "Total" in the sheet column. Anything else is one sheet, and
+        // those add up: the last page is not the job.
+        const bool total = bySheet && isTotalSheet(sheet);
         const QString key = bySheet ? takeoffKey(name) : takeoffKey(name) + "|" + normalUnit(unit);
         if (!index.contains(key)) {
-            index.insert(key, takeoff.rows.size());
-            takeoff.rows.append({name, 0, {}, record.line, false});
+            index.insert(key, accumulated.size());
+            accumulated.append({TakeoffQuantity{name, 0, {}, record.line, false}, false});
         }
-        TakeoffQuantity &row = takeoff.rows[index.value(key)];
+        Acc &acc = accumulated[index.value(key)];
         // A sheet with no scale has no quantity, and Plumb names that in the
-        // unit column instead.
+        // unit column instead. It is not part of the total, and still worth
+        // saying so when the total row is the one that is kept.
         if (!measured) {
-            row.unscaled = true;
+            if (!total)
+                acc.row.unscaled = true;
             continue;
         }
-        if (bySheet) {
-            // Rows come per sheet and then the total, so the latest row read
-            // for an item is the one that counts.
-            row.quantity = quantity;
-            row.unit = unit;
-        } else {
-            row.quantity += quantity;
-            row.unit = unit;
+        if (total) {
+            acc.row.quantity = quantity;
+            acc.row.unit = unit;
+            acc.hasTotal = true;
+        } else if (!acc.hasTotal) {
+            acc.row.quantity += quantity;
+            acc.row.unit = unit;
         }
     }
+    for (const auto &acc : accumulated)
+        takeoff.rows.append(acc.row);
     for (const auto &row : takeoff.rows)
         if (row.unscaled)
             takeoff.warnings << tr("%1 was measured on a sheet with no scale in Plumb; that sheet is not in its "
@@ -265,7 +306,10 @@ PriceListImport importPriceList(PriceBook &book, const QByteArray &csv) {
         }
         PriceItem parsed;
         bool ok = true;
-        auto money = [&](Field f, Cents *into) {
+        bool materialSet = false, laborSet = false, equipmentSet = false, wasteSet = false;
+        // A blank cell leaves the existing cost. Writing the zero a missing
+        // cell parses as would wipe a price the spreadsheet never mentioned.
+        auto money = [&](Field f, Cents *into, bool *set) {
             const QString text = cell(record, f);
             double value = 0;
             if (text.isEmpty())
@@ -276,27 +320,41 @@ PriceListImport importPriceList(PriceBook &book, const QByteArray &csv) {
                 return;
             }
             *into = std::llround(value * 100);
+            *set = true;
         };
-        money(Material, &parsed.material);
-        money(Labor, &parsed.labor);
-        money(Equipment, &parsed.equipment);
-        if (!cell(record, Waste).isEmpty() && !parseNumber(cell(record, Waste), &parsed.waste, decimals)) {
-            result.warnings << tr("Line %1: “%2” is not a waste percent.").arg(record.line).arg(cell(record, Waste));
-            ok = false;
+        money(Material, &parsed.material, &materialSet);
+        money(Labor, &parsed.labor, &laborSet);
+        money(Equipment, &parsed.equipment, &equipmentSet);
+        if (!cell(record, Waste).isEmpty()) {
+            // The same bounds as a waste percent typed in the window.
+            if (!parseNumber(cell(record, Waste), &parsed.waste, decimals) || parsed.waste < 0 || parsed.waste > 1000) {
+                result.warnings << tr("Line %1: “%2” is not a waste percent.").arg(record.line).arg(cell(record, Waste));
+                ok = false;
+            } else {
+                wasteSet = true;
+            }
         }
         if (!ok)
             continue;
 
+        // By code first, then by description, as a price list is re-imported
+        // after a description is corrected. Matching both would add a second
+        // item and leave assemblies on the old one.
         PriceItem *item = nullptr;
-        for (auto &i : book.items)
-            if (!code.isEmpty() && i.code.simplified().compare(code, Qt::CaseInsensitive) == 0 &&
-                i.description.simplified().compare(description, Qt::CaseInsensitive) == 0)
-                item = &i;
-        if (!item)
+        if (!code.isEmpty()) {
             for (auto &i : book.items)
-                if (i.description.simplified().compare(description, Qt::CaseInsensitive) == 0 &&
-                    (code.isEmpty() || i.code.isEmpty()))
+                if (i.code.simplified().compare(code, Qt::CaseInsensitive) == 0) {
                     item = &i;
+                    break;
+                }
+        }
+        if (!item) {
+            for (auto &i : book.items)
+                if (i.description.simplified().compare(description, Qt::CaseInsensitive) == 0) {
+                    item = &i;
+                    break;
+                }
+        }
         if (!item) {
             book.items.append(PriceItem{});
             item = &book.items.last();
@@ -308,16 +366,17 @@ PriceListImport importPriceList(PriceBook &book, const QByteArray &csv) {
         item->description = description;
         if (!code.isEmpty())
             item->code = code;
-        if (columns.contains(Unit))
+        if (columns.contains(Unit) && !cell(record, Unit).isEmpty())
             item->unit = cell(record, Unit);
-        if (columns.contains(Material))
+        if (materialSet)
             item->material = parsed.material;
-        if (columns.contains(Labor))
+        if (laborSet)
             item->labor = parsed.labor;
-        if (columns.contains(Equipment))
+        if (equipmentSet)
             item->equipment = parsed.equipment;
-        if (columns.contains(Waste))
+        if (wasteSet)
             item->waste = parsed.waste;
+        result.changedIds << item->id;
     }
     if (result.added + result.updated == 0 && result.error.isEmpty())
         result.error = tr("The file has headings but no items.");

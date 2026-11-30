@@ -13,6 +13,7 @@
         <file alias="DetailsPopup.qml">DetailsPopup.qml</file>
         <file alias="ConfirmPopup.qml">ConfirmPopup.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="AccentButton.qml">AccentButton.qml</file>
         <file alias="skill.md">skill.md</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>

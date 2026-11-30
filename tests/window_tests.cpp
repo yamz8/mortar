@@ -27,8 +27,8 @@ struct Window {
 
     explicit Window(const QByteArray &language = "en") {
         QFile file(dir.filePath("language"));
-        file.open(QIODevice::WriteOnly);
-        file.write(language);
+        if (!file.open(QIODevice::WriteOnly) || file.write(language) != language.size())
+            qFatal("could not write the test language file");
         file.close();
         translator = new Translator(dir.filePath("language"));
         QCoreApplication::installTranslator(translator);
@@ -70,7 +70,8 @@ struct Window {
         window = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0));
         if (window) {
             window->resize(1440, 880);
-            QTest::qWaitForWindowExposed(window);
+            if (!QTest::qWaitForWindowExposed(window))
+                qWarning("the test window was not exposed");
             QTest::qWait(100);
         }
     }
@@ -203,6 +204,18 @@ private slots:
         w.key(Qt::Key_Return);
         QTRY_COMPARE(w.backend->priceBook().assemblies[0].components.size(), 1);
         QVERIFY(w.find("componentTable"));
+        // The chooser closes after the pick; wait until its shortcut has
+        // stepped aside, then Space edits the factor.
+        QQuickItem *assemblies = w.find("assembliesView");
+        QVERIFY(assemblies);
+        QTRY_VERIFY(assemblies->property("editingComponents").toBool());
+        QTRY_VERIFY(!w.window->property("modal").toBool());
+        QTRY_VERIFY(!w.window->property("typing").toBool());
+        w.key(Qt::Key_Space);
+        QTRY_VERIFY(w.find("cellEditor"));
+        w.type("18");
+        w.key(Qt::Key_Return);
+        QTRY_COMPARE(w.backend->priceBook().assemblies[0].components[0].factor, 18.0);
     }
 
     void addsAllowancesAndAlternates()

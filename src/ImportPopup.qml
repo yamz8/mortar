@@ -123,17 +123,16 @@ Popup {
                         color: modelData.sourceName !== "" ? Material.foreground : theme.warning
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1c1c21" }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.line }
             }
         }
 
         RowLayout {
             Layout.alignment: Qt.AlignRight
             Button { text: qsTr("Cancel"); flat: true; onClicked: popup.close() }
-            Button {
+            AccentButton {
                 id: importButton
                 objectName: "applyImport"
-                highlighted: true
                 enabled: popup.changing > 0
                 text: popup.changing > 0 ? qsTr("Import %n items", "", popup.changing) : qsTr("Nothing to import")
                 Keys.onReturnPressed: clicked()

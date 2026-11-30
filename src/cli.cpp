@@ -219,8 +219,9 @@ void infoOptions(Command &command) {
 
 bool applyInfo(Command &command) {
     QList<QPair<QString, std::function<bool(const QString &)>>> setters;
-    for (const QString &field : {"name", "location", "client", "contractor", "estimator", "currency", "notes",
-                                 "overhead", "profit"})
+    const QStringList fields = {"name", "location", "client", "contractor", "estimator", "currency", "notes",
+                                "overhead", "profit"};
+    for (const QString &field : fields)
         setters.append({field, [&command, field](const QString &v) { return command.b().setInfo(field, v); }});
     setters.append({"bid-date", [&command](const QString &v) {
                         const QDate date = QDate::fromString(v, Qt::ISODate);
@@ -250,7 +251,8 @@ void lineOptions(Command &command) {
 
 bool applyLine(Command &command, int id) {
     QList<QPair<QString, std::function<bool(const QString &)>>> setters;
-    for (const QString &field : {"description", "quantity", "unit", "waste"})
+    const QStringList fields = {"description", "quantity", "unit", "waste"};
+    for (const QString &field : fields)
         setters.append({field, [&command, id, field](const QString &v) { return command.b().setLineField(id, field, v); }});
     return command.apply(setters);
 }
@@ -267,7 +269,8 @@ void itemOptions(Command &command) {
 
 bool applyItem(Command &command, const QString &id) {
     QList<QPair<QString, std::function<bool(const QString &)>>> setters;
-    for (const QString &field : {"code", "description", "unit", "material", "labor", "equipment", "waste"})
+    const QStringList fields = {"code", "description", "unit", "material", "labor", "equipment", "waste"};
+    for (const QString &field : fields)
         setters.append({field, [&command, id, field](const QString &v) { return command.b().setItemField(id, field, v); }});
     return command.apply(setters);
 }
@@ -638,7 +641,8 @@ int addAssembly(const QStringList &arguments) {
     if (id.isEmpty())
         return fail(command.b().error());
     QList<QPair<QString, std::function<bool(const QString &)>>> setters;
-    for (const QString &field : {"name", "unit", "code"})
+    const QStringList fields = {"name", "unit", "code"};
+    for (const QString &field : fields)
         setters.append({field, [&command, id, field](const QString &v) { return command.b().setAssemblyField(id, field, v); }});
     if (!command.apply(setters))
         return 1;
@@ -800,14 +804,28 @@ int removeExtra(const QStringList &arguments, const Extras &k) {
 int skill(const QStringList &arguments) {
     if (arguments.value(2) != "install")
         return fail("Usage: mortar skill install");
-    const QString directory = QDir::homePath() + "/.claude/skills/mortar";
+    // One shared copy, where Omarchy's agents look, linked into Claude Code.
+    const QDir home = QDir::home();
+    const QString directory = home.filePath(".agents/skills/mortar");
     QFile source(":/skill.md");
-    if (!QDir().mkpath(directory) || !source.open(QIODevice::ReadOnly))
+    if (!home.mkpath(directory) || !source.open(QIODevice::ReadOnly))
         return fail("Could not install the skill to " + directory);
     QSaveFile target(directory + "/SKILL.md");
+    target.setDirectWriteFallback(false);
     if (!target.open(QIODevice::WriteOnly) || target.write(source.readAll()) < 0 || !target.commit())
         return fail("Could not write " + target.fileName());
     print(stdout, "Installed " + target.fileName());
+    if (!home.exists(".claude"))
+        return 0;
+    const QString link = home.filePath(".claude/skills/mortar");
+    const QFileInfo existing(link);
+    if (existing.isSymLink())
+        QFile::remove(link);
+    else if (existing.exists())
+        return fail(link + " exists and is not a link; leaving it alone.");
+    if (!home.mkpath(".claude/skills") || !QFile::link("../../.agents/skills/mortar", link))
+        return fail("Could not link " + link);
+    print(stdout, "Linked " + link);
     return 0;
 }
 

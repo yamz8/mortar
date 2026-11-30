@@ -170,7 +170,7 @@ Item {
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 12
-                        Button { highlighted: true; text: qsTr("Import takeoff"); onClicked: backend.importTakeoff() }
+                        AccentButton { text: qsTr("Import takeoff"); onClicked: backend.importTakeoff() }
                         Button { text: qsTr("Add line"); onClicked: backend.addLine() }
                     }
                 }
