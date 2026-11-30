@@ -27,9 +27,12 @@ struct Takeoff {
 
 // Reads a CSV exported from Plumb: one row per item and sheet, then the
 // item's total, with the columns Item, Kind, Sheet, Measurements, Quantity,
-// Unit. Each item's last row is its total, which is taken as it is; files
-// without a Sheet column have their rows per item and unit added up, so a
-// tidied spreadsheet with Description, Quantity, and Unit reads too.
+// Unit. A row whose sheet is Plumb's "All sheets" (in any language Plumb
+// writes it) is that item's total and is taken as it is; other sheet rows
+// are added up, so a spreadsheet that lists each sheet and has no total is
+// not reduced to its last page. Files without a Sheet column add up per
+// item and unit, so a tidied spreadsheet with Description, Quantity, and
+// Unit reads too.
 Takeoff parseTakeoff(const QByteArray &csv);
 Takeoff readTakeoff(const QString &path);
 
@@ -67,6 +70,9 @@ void applyImport(Estimate &estimate, const PriceBook &book, const ImportPlan &pl
 struct PriceListImport {
     int added = 0;
     int updated = 0;
+    // Items this file added or changed, so an open estimate can take those
+    // prices without also taking every other stale price in the book.
+    QStringList changedIds;
     QStringList warnings;
     QString error;
 };

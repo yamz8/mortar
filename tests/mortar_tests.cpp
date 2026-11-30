@@ -1,6 +1,8 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -361,10 +363,159 @@ private slots:
         QCOMPARE(result.warnings.size(), 1);
         QCOMPARE(book.item("board")->material, Cents(70));
         QCOMPARE(book.item("board")->waste, 12.0);
+        QCOMPARE(book.items.size(), 4);
         const PriceItem *door = book.findItem("Door, flush wood");
         QVERIFY(door);
         QCOMPARE(door->material, Cents(125000));
         QCOMPARE(door->division(), QString("08"));
+    }
+
+    void priceListsMatchByCodeAndKeepBlankCells()
+    {
+        PriceBook book = sampleBook();
+        const PriceListImport renamed = importPriceList(
+            book, "Code,Description,Unit,Material,Labor,Waste\n"
+                  "09 21 16,Gypsum board type X,SF,0.70,1.00,12\n");
+        QCOMPARE(renamed.updated, 1);
+        QCOMPARE(renamed.added, 0);
+        QCOMPARE(book.items.size(), 3);
+        QCOMPARE(book.item("board")->description, QString("Gypsum board type X"));
+        QCOMPARE(book.item("board")->material, Cents(70));
+
+        const PriceListImport blank = importPriceList(
+            book, "Code,Description,Material,Labor,Waste\n"
+                  "09 21 16,Gypsum board type X,,2.00,\n");
+        QCOMPARE(blank.updated, 1);
+        QCOMPARE(book.item("board")->material, Cents(70));
+        QCOMPARE(book.item("board")->labor, Cents(200));
+        QCOMPARE(book.item("board")->waste, 12.0);
+
+        const PriceListImport negative = importPriceList(
+            book, "Code,Description,Material,Waste\n07 21 00,Insulation,1.00,-50\n");
+        QCOMPARE(negative.added, 0);
+        QCOMPARE(negative.warnings.size(), 1);
+        QVERIFY(!book.findItem("Insulation"));
+    }
+
+    void sheetRowsAddUpUnlessATotalIsNamed()
+    {
+        const Takeoff sheets = parseTakeoff("Description,Page,Quantity,Unit\n"
+                                            "Interior wall,A-101,100,LF\n"
+                                            "Interior wall,A-102,50,LF\n"
+                                            "Interior wall,A-103,25,LF\n");
+        QVERIFY2(sheets.error.isEmpty(), qPrintable(sheets.error));
+        QCOMPARE(sheets.rows.size(), 1);
+        QCOMPARE(sheets.rows[0].quantity, 175.0);
+
+        const Takeoff reordered = parseTakeoff("Description,Sheet,Quantity,Unit\n"
+                                               "Wall,A-101,100,LF\n"
+                                               "Wall,All sheets,175,LF\n"
+                                               "Wall,A-102,50,LF\n");
+        QCOMPARE(reordered.rows.size(), 1);
+        QCOMPARE(reordered.rows[0].quantity, 175.0);
+        QCOMPARE(reordered.rows[0].unit, QString("LF"));
+
+        const Takeoff danish = parseTakeoff("Description,Sheet,Quantity,Unit\n"
+                                            "Væg,A-101,10,m\n"
+                                            "Væg,Alle ark,40,m\n"
+                                            "Væg,A-102,12,m\n");
+        QCOMPARE(danish.rows[0].quantity, 40.0);
+    }
+
+    void removingAnItemKeepsTheOpenEstimate()
+    {
+        QTemporaryDir dir;
+        FakePicker picker;
+        Backend backend(&picker, dir.filePath("book.json"));
+        const QString stud = backend.addItem();
+        backend.setItemField(stud, "description", "Stud");
+        backend.setItemField(stud, "material", "1");
+        const QString assembly = backend.addAssembly();
+        backend.setAssemblyField(assembly, "name", "Partition");
+        backend.addComponent(assembly, stud);
+        backend.setComponentFactor(assembly, 0, "3");
+        QVERIFY(backend.createEstimateAt(dir.filePath("job.mortar"), false));
+        const int line = backend.addLine();
+        backend.setLineField(line, "quantity", "10");
+        backend.setLineSource(line, "assembly:" + assembly);
+        QCOMPARE(backend.costing().direct.total(), Cents(3000));
+        QVERIFY(backend.removeItem(stud));
+        QCOMPARE(backend.costing().direct.total(), Cents(3000));
+        QCOMPARE(backend.staleCount(), 1);
+        QVERIFY(backend.priceBook().assembly(assembly)->components.isEmpty());
+    }
+
+    void importingPricesDoesNotRefreshUnrelatedStaleOnes()
+    {
+        QTemporaryDir dir;
+        FakePicker picker;
+        Backend backend(&picker, dir.filePath("book.json"));
+        const QString nail = backend.addItem();
+        backend.setItemField(nail, "description", "Nail");
+        backend.setItemField(nail, "material", "0.10");
+        QVERIFY(backend.createEstimateAt(dir.filePath("stale.mortar"), false));
+        const int line = backend.addLine();
+        backend.setLineField(line, "quantity", "100");
+        backend.setLineSource(line, "item:" + nail);
+        QCOMPARE(backend.costing().direct.total(), Cents(1000));
+        QVERIFY(backend.createEstimateAt(dir.filePath("live.mortar"), false));
+        QVERIFY(backend.setItemField(nail, "material", "0.50"));
+        QVERIFY(backend.openEstimateAt(dir.filePath("stale.mortar"), false));
+        QCOMPARE(backend.staleCount(), 1);
+        write(dir.filePath("prices.csv"), "Code,Description,Material\n08 14 16,Flush door,400\n");
+        QVERIFY(backend.importPriceListFrom(dir.filePath("prices.csv")));
+        QCOMPARE(backend.costing().direct.total(), Cents(1000));
+        QCOMPARE(backend.staleCount(), 1);
+        QVERIFY(backend.priceBook().findItem("Flush door"));
+    }
+
+    void acceptingAnAlternateMarksTheExportStale()
+    {
+        QTemporaryDir dir;
+        FakePicker picker;
+        Backend backend(&picker, dir.filePath("book.json"));
+        QVERIFY(backend.createEstimateAt(dir.filePath("job.mortar"), false));
+        QVERIFY(backend.setInfo("overhead", "0"));
+        QVERIFY(backend.setInfo("profit", "0"));
+        const QString slab = backend.addItem();
+        backend.setItemField(slab, "description", "Slab");
+        backend.setItemField(slab, "material", "4.50");
+        const int line = backend.addLine();
+        backend.setLineField(line, "quantity", "100");
+        backend.setLineSource(line, "item:" + slab);
+        QVERIFY(backend.exportBidTo(dir.filePath("bid.pdf")));
+        QVERIFY(!backend.unexported());
+        const int alternate = backend.addAlternate();
+        QVERIFY(backend.setAlternateField(alternate, "description", "Omit ceiling"));
+        QVERIFY(backend.setAlternateField(alternate, "amount", "-500"));
+        QVERIFY(backend.unexported());
+        QVERIFY(backend.exportBidTo(dir.filePath("bid.pdf")));
+        QVERIFY(!backend.unexported());
+        QVERIFY(backend.setAlternateField(alternate, "accepted", "yes"));
+        QVERIFY(backend.unexported());
+        QCOMPARE(backend.costing().total, Cents(45000));
+        QCOMPARE(backend.costing().contract, Cents(-5000));
+    }
+
+    void assemblyUnitCostRoundsLikeALine()
+    {
+        PriceBook book;
+        book.items << item("a", "09", "A", "SF", 1, 0, 0, 0) << item("b", "09", "B", "SF", 1, 0, 0, 0);
+        Assembly assembly;
+        assembly.id = "wall";
+        assembly.components = {{"a", 0.6}, {"b", 0.6}};
+        book.assemblies << assembly;
+        QCOMPARE(book.assemblyUnitCost(assembly), Cents(2));
+        Estimate estimate;
+        estimate.overhead = 0;
+        estimate.profit = 0;
+        EstimateLine line;
+        line.id = 1;
+        line.quantity = 1;
+        line.source = "assembly:wall";
+        estimate.lines << line;
+        snapshotSource(estimate, book, line.source);
+        QCOMPARE(costEstimate(estimate).lines[0].cost.total(), Cents(2));
     }
 
     void backendSavesEveryChangeAndUndoes()
@@ -583,7 +734,49 @@ private slots:
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accent(), QColor("#FFD60A"));
+        QVERIFY(!theme.light());
+    }
+
+    void themeReadsBareColorsAndLightMode()
+    {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("theme"));
+        write(dir.filePath("theme/colors.toml"),
+              "mode = light\naccent = #112233\nbackground = \"#f4f4f5\" # comment\nforeground = '#111111'\n");
+        const Theme::Palette palette = Theme::readThemeColors(dir.filePath("theme/colors.toml"));
+        QCOMPARE(palette.colors.value("accent"), QColor("#112233"));
+        QCOMPARE(palette.colors.value("background"), QColor("#f4f4f5"));
+        QVERIFY(palette.light);
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QCOMPARE(theme.background(), QColor("#f4f4f5"));
+        QVERIFY(theme.light());
+    }
+
+    void roundingFollowsEventsRatherThanPolling()
+    {
+        QTemporaryDir dir;
+        const QString log = dir.filePath("log");
+        QFile script(dir.filePath("hyprctl"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nprintf '%s\\n' '{\"int\": 4}'\nprintf x >> '" + log.toUtf8() + "'\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(script.fileName(), QFile::ExeOwner | QFile::ReadOwner | QFile::WriteOwner));
+        QLocalServer server;
+        QVERIFY(server.listen(dir.filePath("events.sock")));
+        Theme theme(dir.filePath("unused"), nullptr, script.fileName(), dir.filePath("events.sock"));
+        QTRY_VERIFY(server.hasPendingConnections());
+        QLocalSocket *client = server.nextPendingConnection();
+        QVERIFY(client);
+        QTest::qWait(1500);
+        QFile written(log);
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        const int before = written.readAll().size();
+        QVERIFY2(before > 0 && before <= 2, qPrintable(QString::number(before)));
+        client->write("configreloaded>>\n");
+        client->flush();
+        QTRY_VERIFY(QFile(log).size() > before);
     }
 
     void translatorFollowsTheLanguageFile()
@@ -598,15 +791,104 @@ private slots:
 
     void everyCatalogCoversEveryString()
     {
-        // The Danish catalog has every string the English one has plural
-        // forms for, and every one of its keys is valid JSON with text.
         QFile en(":/i18n/en.json"), da(":/i18n/da.json");
         QVERIFY(en.open(QIODevice::ReadOnly) && da.open(QIODevice::ReadOnly));
         const QJsonObject english = QJsonDocument::fromJson(en.readAll()).object();
         const QJsonObject danish = QJsonDocument::fromJson(da.readAll()).object();
+        QVERIFY(!english.isEmpty());
         QVERIFY(!danish.isEmpty());
-        for (auto it = english.begin(); it != english.end(); ++it)
+        for (auto it = english.begin(); it != english.end(); ++it) {
             QVERIFY2(danish.contains(it.key()), qPrintable("da.json lacks " + it.key()));
+            if (it.value().isObject())
+                QVERIFY2(it.value().toObject().contains("other"), qPrintable(it.key() + " has no other plural"));
+        }
+
+        // en.json is the list translators work from, so it has to be every
+        // string the sources translate, not only the counted ones.
+        const QString root = QStringLiteral(MORTAR_SOURCE_DIR);
+        QStringList sources;
+        for (const auto &name : QDir(root + "/src").entryList({"*.qml", "*.cpp"}))
+            sources << root + "/src/" + name;
+        QVERIFY(sources.size() > 10);
+        auto unescape = [](QString text) {
+            QString out;
+            for (int i = 0; i < text.size(); ++i) {
+                if (text[i] == '\\' && i + 1 < text.size()) {
+                    const QChar n = text[++i];
+                    out += n == 'n' ? '\n' : n == 't' ? '\t' : n == 'r' ? '\r' : n;
+                } else {
+                    out += text[i];
+                }
+            }
+            return out;
+        };
+        auto readString = [&](const QString &text, int &j) -> QString {
+            while (j < text.size() && text[j].isSpace())
+                ++j;
+            if (j >= text.size() || text[j] != '"')
+                return {};
+            ++j;
+            QString raw;
+            while (j < text.size()) {
+                if (text[j] == '\\' && j + 1 < text.size()) {
+                    raw += text.mid(j, 2);
+                    j += 2;
+                    continue;
+                }
+                if (text[j] == '"') {
+                    ++j;
+                    return unescape(raw);
+                }
+                raw += text[j++];
+            }
+            return {};
+        };
+        QStringList missing;
+        for (const QString &path : sources) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(file.readAll());
+            for (int i = 0; i < text.size(); ++i) {
+                auto starts = [&](const QString &word) {
+                    if (!text.mid(i).startsWith(word) || (i > 0 && (text[i - 1].isLetterOrNumber() || text[i - 1] == '_')))
+                        return false;
+                    return true;
+                };
+                int j = -1;
+                if (starts("QT_TRANSLATE_NOOP("))
+                    j = i + int(strlen("QT_TRANSLATE_NOOP("));
+                else if (starts("qsTr("))
+                    j = i + 5;
+                else if (starts("tr("))
+                    j = i + 3;
+                else
+                    continue;
+                if (text.mid(i).startsWith("QT_TRANSLATE_NOOP(")) {
+                    readString(text, j);
+                    while (j < text.size() && (text[j].isSpace() || text[j] == ','))
+                        ++j;
+                }
+                QString value = readString(text, j);
+                if (value.isNull() && value.isEmpty())
+                    continue;
+                while (j < text.size() && text[j].isSpace()) {
+                    // A string split across lines is one translation.
+                    int k = j;
+                    while (k < text.size() && text[k].isSpace())
+                        ++k;
+                    if (k < text.size() && text[k] == '"') {
+                        j = k;
+                        value += readString(text, j);
+                    } else {
+                        break;
+                    }
+                }
+                if (!value.isEmpty() && !english.contains(value))
+                    missing << QFileInfo(path).fileName() + ": " + value.left(80);
+                i = qMax(i, j - 1);
+            }
+        }
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join("\n")));
     }
 };
 

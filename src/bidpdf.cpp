@@ -182,6 +182,8 @@ void render(Canvas &c, const Costing &costing) {
     for (const auto &a : e.allowances)
         row(a.division, tr("Allowance: %1").arg(a.description), money(a.amount), false, false);
     row({}, tr("Total bid"), money(costing.total), true, true);
+    if (costing.accepted != 0)
+        row({}, tr("Contract with accepted alternates"), money(costing.contract), true, false);
     if (!e.allowances.isEmpty()) {
         c.y += 10;
         c.paragraph(0, w, tr("Allowances are included in the total bid. The contract sum is adjusted by the difference "
@@ -199,7 +201,7 @@ void render(Canvas &c, const Costing &costing) {
                     Faint);
         c.y += 12;
         const qreal boxW = 200, priceW = w * .2;
-        auto altRow = [&](const QString &number, const QString &label, const QString &price, bool header) {
+        auto altRow = [&](const QString &number, const QString &label, const QString &price, bool header, bool accepted) {
             const qreal h = 38;
             c.ensure(h);
             if (header)
@@ -217,17 +219,26 @@ void render(Canvas &c, const Costing &costing) {
                 } else {
                     c.painter.setPen(QPen(Ink, 1));
                     c.painter.setBrush(Qt::NoBrush);
-                    c.painter.drawRect(c.place(centre - 7, c.y + h / 2 - 7, 14, 14));
+                    const QRectF box = c.place(centre - 7, c.y + h / 2 - 7, 14, 14);
+                    c.painter.drawRect(box);
+                    // Already taken, so the sheet the owner signs matches the
+                    // contract and the schedule of values.
+                    if (accepted && k == 0) {
+                        c.painter.drawLine(QPointF(box.left() + 3, box.center().y()),
+                                           QPointF(box.center().x() - 1, box.bottom() - 3));
+                        c.painter.drawLine(QPointF(box.center().x() - 1, box.bottom() - 3),
+                                           QPointF(box.right() - 3, box.top() + 3));
+                    }
                 }
             }
             c.y += h;
             c.hline(0, c.y, w, Rule);
         };
-        altRow(tr("No."), tr("Alternate"), tr("Price"), true);
+        altRow(tr("No."), tr("Alternate"), tr("Price"), true, false);
         for (int i = 0; i < e.alternates.size(); ++i) {
             const Alternate &a = e.alternates[i];
             const QString price = a.amount < 0 ? tr("Deduct %1").arg(money(-a.amount)) : tr("Add %1").arg(money(a.amount));
-            altRow(QLocale().toString(i + 1), a.description, price, false);
+            altRow(QLocale().toString(i + 1), a.description, price, false, a.accepted);
         }
         c.y += 40;
     }
@@ -296,6 +307,7 @@ bool writeBid(const Estimate &estimate, const Costing &costing, const QString &p
         pages = paint(writer, estimate, costing, 0);
     }
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly)) {
         *error = tr("Could not write %1: %2").arg(path, file.errorString());
         return false;

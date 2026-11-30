@@ -20,6 +20,8 @@ Rectangle {
         ["X", qsTr("Mark the selected alternate accepted or not")],
         ["P", qsTr("Price the selected line")],
         ["C", qsTr("Add an item to the assembly")],
+        ["→", qsTr("Edit the selected assembly's items")],
+        ["←", qsTr("Back to the assemblies")],
         ["Alt + ↑ ↓", qsTr("Move the line up or down")],
         ["Delete", qsTr("Delete the selected row")],
         ["I", qsTr("Import a Plumb takeoff")],
@@ -40,7 +42,7 @@ Rectangle {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 600)
-        height: Math.min(parent.height - 48, content.implicitHeight + 48)
+        height: Math.min(parent.height - 48, 720)
         color: win.panel
         radius: theme.radius
         border.color: win.line
@@ -55,21 +57,30 @@ Rectangle {
                 font.pixelSize: 20
                 font.weight: Font.DemiBold
             }
-            GridLayout {
+            Flickable {
                 Layout.fillWidth: true
-                columns: 2
-                columnSpacing: 24
-                rowSpacing: 7
-                Repeater {
-                    model: overlay.shortcuts.length * 2
-                    delegate: Label {
-                        required property int index
-                        readonly property var entry: overlay.shortcuts[Math.floor(index / 2)]
-                        Layout.fillWidth: index % 2 === 1
-                        text: entry[index % 2]
-                        color: index % 2 === 0 ? theme.accent : Material.foreground
-                        font.family: index % 2 === 0 ? "monospace" : Qt.application.font.family
-                        wrapMode: Text.Wrap
+                Layout.fillHeight: true
+                contentHeight: grid.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                GridLayout {
+                    id: grid
+                    width: parent.width
+                    columns: 2
+                    columnSpacing: 24
+                    rowSpacing: 7
+                    Repeater {
+                        model: overlay.shortcuts.length * 2
+                        delegate: Label {
+                            required property int index
+                            readonly property var entry: overlay.shortcuts[Math.floor(index / 2)]
+                            Layout.fillWidth: index % 2 === 1
+                            text: entry[index % 2]
+                            color: index % 2 === 0 ? theme.accent : Material.foreground
+                            font.family: index % 2 === 0 ? "monospace" : Qt.application.font.family
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
             }

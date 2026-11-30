@@ -70,7 +70,8 @@ struct PriceBook {
     bool hasSource(const QString &source) const;
     QString sourceName(const QString &source) const;
     QString sourceUnit(const QString &source) const;
-    // The cost of one unit of an assembly, before waste.
+    // The cost of one unit of an assembly, before waste, rounded the same way
+    // one unit is costed on a line.
     Cents assemblyUnitCost(const Assembly &assembly) const;
 
     QJsonObject toJson() const;
@@ -143,9 +144,12 @@ struct Estimate {
     // so an estimate keeps its prices when the price book changes later.
     PriceBook prices;
     int nextId = 1;
-    // The bid total when it was last exported, to tell whether the latest
-    // numbers have gone out.
+    // The bid total when it was last exported, kept so an older file still
+    // knows whether that number has gone out. exportedDigest covers the rest
+    // of what a bid and a schedule of values contain (notes, parties,
+    // accepted alternates), which the total alone cannot.
     Cents exportedTotal = -1;
+    QString exportedDigest;
 
     EstimateLine *line(int id);
     const EstimateLine *line(int id) const;
@@ -213,6 +217,10 @@ struct Costing {
 // Overhead is a percent of direct cost; profit a percent of direct cost and
 // overhead together. Allowances are added after both.
 Costing costEstimate(const Estimate &estimate);
+// Everything a bid PDF and a schedule of values show, so a change that does
+// not move the base total (an accepted alternate, a note, the client) is
+// still a change to what went out.
+QString exportFingerprint(const Estimate &estimate, const Costing &costing);
 
 struct SovLine {
     QString code;

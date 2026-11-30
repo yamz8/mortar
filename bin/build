@@ -2,10 +2,13 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-mkdir -p "$ROOT/build"
-cd "$ROOT/build"
 
-qmake6 "$ROOT/mortar.pro"
-make -j"$(nproc)"
+# A qmake tree in build/ cannot be reused as a CMake tree.
+if [ -f "$ROOT/build/Makefile" ] && [ ! -f "$ROOT/build/CMakeCache.txt" ]; then
+  rm -rf "$ROOT/build"
+fi
+
+cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$ROOT/build" -j"$(nproc)"
 
 echo "Built $ROOT/build/mortar"

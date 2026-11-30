@@ -11,16 +11,18 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: backend.isOpen ? (backend.info.name || qsTr("Estimate")) + " — Mortar" : "Mortar"
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
+    Material.background: theme.background
+    Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
-    readonly property color panel: "#16161a"
-    readonly property color raised: "#1d1d22"
-    readonly property color line: "#2a2a31"
-    readonly property color muted: "#9a9aa3"
+    readonly property color panel: theme.light ? theme.colors.lighter_background : theme.colors.dark_background
+    readonly property color raised: theme.colors.lighter_background
+    readonly property color line: theme.colors.selection
+    readonly property color muted: theme.colors.muted
     property bool helpVisible: false
     // 0 is the estimate, 1 the price items, 2 the assemblies, 3 the
     // allowances and alternates.
@@ -59,7 +61,7 @@ ApplicationWindow {
         currentTable.commit()
         if (!backend.unexported) { quitting = true; Qt.quit(); return }
         confirm.ask(qsTr("Quit without exporting?"),
-                    qsTr("The estimate is saved, but the bid total changed since the bid was last exported."),
+                    qsTr("The estimate is saved, but the bid changed since it was last exported."),
                     qsTr("Quit"), false, () => { win.quitting = true; Qt.quit() })
     }
 
@@ -96,8 +98,10 @@ ApplicationWindow {
         enabled: !win.modal
         onActivated: {
             if (win.helpVisible) win.helpVisible = false
+            else if (win.page === 2 && assembliesView.componentTable.editing) assembliesView.componentTable.cancel()
             else if (win.currentTable.editing) win.currentTable.cancel()
             else if (win.typing) contentRoot.forceActiveFocus()
+            else if (win.page === 2 && assembliesView.editingComponents) assembliesView.editingComponents = false
             else if (win.page === 0) backend.selectLine(0)
             else if (win.page === 1) backend.selectItem("")
             else if (win.page === 3) extrasView.selectedId = null
@@ -257,9 +261,8 @@ ApplicationWindow {
                         RowLayout {
                             Layout.alignment: Qt.AlignHCenter
                             spacing: 12
-                            Button {
+                            AccentButton {
                                 objectName: "newEstimate"
-                                highlighted: true
                                 text: qsTr("New estimate")
                                 onClicked: backend.newEstimate()
                             }

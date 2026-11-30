@@ -223,7 +223,15 @@ QVariantList Backend::assemblies() const {
 int Backend::staleCount() const { return isOpen() ? int(staleSources(m_estimate, m_book).size()) : 0; }
 
 bool Backend::unexported() const {
-    return isOpen() && !m_estimate.lines.isEmpty() && m_costing.total != m_estimate.exportedTotal;
+    const bool hasBid = isOpen() && (!m_estimate.lines.isEmpty() || !m_estimate.allowances.isEmpty() ||
+                                     !m_estimate.alternates.isEmpty());
+    if (!hasBid)
+        return false;
+    // A digest covers notes, parties, and accepted alternates. A file exported
+    // before digests existed is compared by the base total, as it was then.
+    if (!m_estimate.exportedDigest.isEmpty())
+        return exportFingerprint(m_estimate, m_costing) != m_estimate.exportedDigest;
+    return m_costing.total != m_estimate.exportedTotal;
 }
 
 void Backend::recompute() {
@@ -817,19 +825,15 @@ bool Backend::removeItem(const QString &id) {
     for (int i = 0; i < m_book.items.size(); ++i)
         if (m_book.items[i].id == id)
             index = i;
-    // Assemblies drop the item; estimates keep the copy they were priced with.
+    // Assemblies in the price book drop the item. Estimates keep the copy they
+    // were priced with, including the one open now: taking the change is U,
+    // the same as any other price-book edit the person has not accepted.
     const bool done = change([&] {
         m_book.items.removeAt(index);
-        QStringList touched;
-        for (auto &a : m_book.assemblies) {
-            const auto before = a.components.size();
+        for (auto &a : m_book.assemblies)
             a.components.erase(std::remove_if(a.components.begin(), a.components.end(),
                                               [&](const Component &c) { return c.itemId == id; }),
                                a.components.end());
-            if (a.components.size() != before)
-                touched << a.id;
-        }
-        updateEstimateFor({}, touched);
         return true;
     });
     if (done && !m_book.items.isEmpty())
@@ -1049,10 +1053,9 @@ bool Backend::importPriceListFrom(const QString &path) {
         result = ::importPriceList(m_book, csv);
         if (!result.error.isEmpty())
             return reject(result.error);
-        QStringList ids;
-        for (const auto &i : m_book.items)
-            ids << i.id;
-        updateEstimateFor(ids, {});
+        // Only the rows this file touched. Refreshing every item would also
+        // take prices the person had not accepted with U.
+        updateEstimateFor(result.changedIds, {});
         return true;
     });
     if (!done)
@@ -1070,18 +1073,22 @@ bool Backend::importPriceListFrom(const QString &path) {
 // Exports.
 
 void Backend::markExported() {
-    if (m_estimate.exportedTotal == m_costing.total)
+    const QString digest = exportFingerprint(m_estimate, m_costing);
+    if (m_estimate.exportedTotal == m_costing.total && m_estimate.exportedDigest == digest)
         return;
     // Not a change to undo: it only records what went out.
     m_estimate.exportedTotal = m_costing.total;
+    m_estimate.exportedDigest = digest;
     QString error;
     if (!writeJsonFile(m_path, m_estimate.toJson(), &error))
         setError(error);
     for (auto *history : {&m_undo, &m_redo})
         for (auto &step : *history)
             for (State *s : {&step.first, &step.second})
-                if (!s->estimate.isEmpty())
+                if (!s->estimate.isEmpty()) {
                     s->estimate.insert("exportedTotal", double(m_estimate.exportedTotal));
+                    s->estimate.insert("exportedDigest", m_estimate.exportedDigest);
+                }
     emit dataChanged();
 }
 

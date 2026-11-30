@@ -53,7 +53,15 @@ Popup {
                 objectName: "confirmButton"
                 text: popup.action
                 highlighted: true
+                Material.roundedScale: theme.radius
                 Material.accent: popup.destructive ? theme.danger : theme.accent
+                contentItem: Label {
+                    text: confirmButton.text
+                    font: confirmButton.font
+                    color: popup.destructive ? theme.dangerForeground : theme.accentForeground
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 Keys.onReturnPressed: clicked()
                 onClicked: {
                     popup.close()

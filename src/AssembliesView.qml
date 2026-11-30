@@ -10,11 +10,28 @@ Item {
     property alias table: table
 
     readonly property var current: backend.assemblies.find(a => a.assemblyId === backend.selectedAssembly) ?? null
+    property alias componentTable: components
+    // The assembly list keeps the keyboard until Right; then the items of
+    // the selected assembly do, so a factor can be typed without the mouse.
+    property bool editingComponents: false
+    property int componentIndex: 0
+    readonly property string watchedAssembly: backend.selectedAssembly
+    onWatchedAssemblyChanged: editingComponents = false
 
+    function enterComponents() {
+        editingComponents = true
+        // The chooser (or a field) may still hold the keyboard; take it so
+        // Space edits the factor instead of typing into whatever was focused.
+        Qt.callLater(() => components.forceActiveFocus())
+    }
     function addComponent() {
         if (!current) return
         const id = current.assemblyId
-        sourcePopup.choose(qsTr("Add to “%1”").arg(current.name), true, false, (source) => backend.addComponent(id, source.split(":")[1]))
+        sourcePopup.choose(qsTr("Add to “%1”").arg(current.name), true, false, (source) => {
+            backend.addComponent(id, source.split(":")[1])
+            view.componentIndex = Math.max(0, (view.current ? view.current.components.length : 1) - 1)
+            view.enterComponents()
+        })
     }
     function removeAssembly(id) {
         const a = backend.assemblies.find(a => a.assemblyId === id)
@@ -25,6 +42,20 @@ Item {
     }
 
     Shortcut { sequence: "C"; context: Qt.ApplicationShortcut; enabled: view.visible && !win.typing && !win.modal && view.current !== null; onActivated: view.addComponent() }
+    Shortcut {
+        sequence: "Right"
+        context: Qt.ApplicationShortcut
+        enabled: view.visible && !win.typing && !win.modal && !view.editingComponents && view.current !== null && view.current.components.length > 0
+        onActivated: { view.componentIndex = 0; view.enterComponents() }
+    }
+    Shortcut {
+        sequence: "Left"
+        context: Qt.ApplicationShortcut
+        enabled: view.visible && !win.typing && !win.modal && view.editingComponents && !components.editing
+        onActivated: view.editingComponents = false
+    }
+
+    onEditingComponentsChanged: if (!editingComponents) components.cancel()
 
     ColumnLayout {
         anchors.fill: parent
@@ -58,7 +89,7 @@ Item {
                 objectName: "assemblyTable"
                 Layout.preferredWidth: Math.min(560, view.width * 0.45)
                 Layout.fillHeight: true
-                active: view.visible
+                active: view.visible && !view.editingComponents
                 idKey: "assemblyId"
                 rows: backend.assemblies
                 selectedId: backend.selectedAssembly
@@ -119,11 +150,10 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: view.current !== null && view.current.components.length > 0
-                    // The assembly list keeps the keyboard; components are
-                    // edited with the mouse.
-                    active: false
+                    active: view.visible && view.editingComponents
                     idKey: "index"
                     rows: view.current ? view.current.components : []
+                    selectedId: view.componentIndex
                     columns: [
                         { key: "item", title: qsTr("Item"), width: 0, edit: "pick" },
                         { key: "factor", title: qsTr("Quantity"), width: 96, end: true, edit: "text" },
@@ -149,11 +179,13 @@ Item {
                     }
                     cellTip: function(row, key) { return key === "remove" ? qsTr("Take the item out of the assembly") : "" }
                     editText: function(row, key) { return String(Math.round(row.factor * 10000) / 10000).replace(".", Qt.locale().decimalPoint) }
+                    primaryKey: function(row) { return "factor" }
                     footerText: function(key) {
                         if (key === "item") return qsTr("Per unit, before waste")
                         if (key === "cost") return view.current ? win.money(view.current.unitCost) : ""
                         return ""
                     }
+                    onSelected: (index) => view.componentIndex = index
                     onCommitted: (index, key, text) => backend.setComponentFactor(view.current.assemblyId, index, text)
                     onPicked: (index, key) => {
                         const id = view.current.assemblyId
@@ -202,7 +234,7 @@ Item {
                     color: win.muted
                     text: qsTr("Make a wall type, footing, or door opening once from price book items, and price takeoff lines with it in every estimate.")
                 }
-                Button { Layout.alignment: Qt.AlignHCenter; highlighted: true; text: qsTr("Add assembly"); onClicked: backend.addAssembly() }
+                AccentButton { Layout.alignment: Qt.AlignHCenter; text: qsTr("Add assembly"); onClicked: backend.addAssembly() }
             }
         }
     }
